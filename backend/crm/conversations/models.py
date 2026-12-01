@@ -29,11 +29,22 @@ class ExtensionToken(models.Model):
 
 class Conversation(models.Model):
     """Внешний диалог. Собеседник не объединяется с клиентом автоматически:
-    диалог привязывается к обращению явным выбором сотрудника."""
+    диалог привязывается к обращению явным выбором сотрудника.
+
+    account пуст — диалог передан расширением браузера (только чтение);
+    задан — диалог официального канала компании, на него можно ответить.
+    """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     source = models.CharField(max_length=20, choices=Source.choices)
+    account = models.ForeignKey(
+        "crm.ChannelAccount",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="conversations",
+    )
     external_id = models.CharField(max_length=200)
     title = models.CharField(max_length=200)
     lead = models.ForeignKey(
@@ -41,7 +52,10 @@ class Conversation(models.Model):
     )
     # Галочка «Отслеживать»: расширение само передаёт новые сообщения чата.
     tracking = models.BooleanField(default=True)
-    created_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    # Пусто — диалог начал клиент, написав в канал компании.
+    created_by = models.ForeignKey(
+        User, null=True, on_delete=models.PROTECT, related_name="+"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -49,8 +63,14 @@ class Conversation(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["organization", "source", "external_id"],
+                condition=models.Q(account__isnull=True),
                 name="crm_unique_conversation",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["account", "external_id"],
+                condition=models.Q(account__isnull=False),
+                name="crm_unique_channel_conversation",
+            ),
         ]
 
 
@@ -84,7 +104,8 @@ class Message(models.Model):
     conversation = models.ForeignKey(
         Conversation, on_delete=models.CASCADE, related_name="messages"
     )
-    batch = models.ForeignKey(ImportBatch, on_delete=models.PROTECT)
+    # Пусто — сообщение пришло или ушло через канал компании, а не импортом.
+    batch = models.ForeignKey(ImportBatch, null=True, on_delete=models.PROTECT)
     external_id = models.CharField(max_length=200, blank=True)
     fingerprint = models.CharField(max_length=64)
     direction = models.CharField(max_length=3, choices=Direction.choices)

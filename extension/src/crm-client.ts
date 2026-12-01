@@ -19,6 +19,12 @@ export type ImportResult = {
 };
 export type ChatRef = { source: Source; external_id: string };
 
+export type NewLeadPerson = {
+  caller_name: string;
+  relationship: string;
+  phone: string;
+};
+
 const LIMIT = 10000;
 
 export class CrmError extends Error {
@@ -85,6 +91,15 @@ export class CrmClient {
       ...chat,
       title,
       lead_id: leadId,
+    });
+  }
+
+  /** Новое обращение прямо из чата: CRM создаёт заявку и включает отслеживание. */
+  createLead(chat: ChatRef, title: string, person: NewLeadPerson) {
+    return this.call<ChatStatus>("inquiries/", {
+      ...chat,
+      title: title.slice(0, 200),
+      ...person,
     });
   }
 

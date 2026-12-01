@@ -78,6 +78,52 @@ class PipelineStage(models.Model):
         return self.kind != self.Kind.OPEN
 
 
+class LeadSource(models.Model):
+    """Источник обращений компании: справочник для формы и аналитики.
+
+    В обращении хранится название источника: переименование справочника не
+    меняет уже собранную статистику.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="lead_sources"
+    )
+    name = models.CharField("Источник", max_length=120)
+    position = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    version = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "name"],
+                condition=models.Q(is_active=True),
+                name="crm_unique_active_source_name",
+            )
+        ]
+
+
+class Addiction(models.TextChoices):
+    NOT_SET = "", "Не указано"
+    ALCOHOL = "alcohol", "Алкоголь"
+    DRUGS = "drugs", "Наркотики"
+    GAMBLING = "gambling", "Игровая зависимость"
+    MIXED = "mixed", "Сочетанная"
+    OTHER = "other", "Другое"
+
+
+class Readiness(models.TextChoices):
+    """Отношение самого пациента к лечению — главное препятствие поступления."""
+
+    NOT_SET = "", "Не указано"
+    AGREES = "agrees", "Согласен на лечение"
+    DOUBTS = "doubts", "Сомневается"
+    REFUSES = "refuses", "Против лечения"
+    UNAWARE = "unaware", "Не знает об обращении"
+
+
 class Lead(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
@@ -91,15 +137,52 @@ class Lead(models.Model):
     )
     title = models.CharField(max_length=240)
     source = models.CharField(max_length=120, blank=True)
+    # Кто обратился: родственник из карточки клиента; пусто — сам клиент.
+    caller = models.ForeignKey(
+        RelatedContact,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    addiction = models.CharField(
+        max_length=20, choices=Addiction.choices, blank=True, default=""
+    )
+    readiness = models.CharField(
+        max_length=20, choices=Readiness.choices, blank=True, default=""
+    )
+    urgent = models.BooleanField(default=False)
     refusal_reason = models.CharField(max_length=500, blank=True)
     next_contact_at = models.DateTimeField(null=True, blank=True)
+    # Первая попытка связаться (итог звонка или смена этапа). Пусто — заявка
+    # во «Входящих» и ждёт ответа; разница с created_at — скорость реакции.
+    first_response_at = models.DateTimeField(null=True, blank=True)
+    # Клиент написал в мессенджер, а ему ещё не ответили — с этого момента.
+    awaiting_reply_since = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def mark_responded(self, at):
+        if self.first_response_at is None:
+            self.first_response_at = at
+
+    def message_received(self, at):
+        if self.awaiting_reply_since is None:
+            self.awaiting_reply_since = at
+
+    def replied(self, at):
+        self.awaiting_reply_since = None
+        self.mark_responded(at)
+
     class Meta:
         indexes = [
             models.Index(fields=["organization", "stage", "-updated_at"]),
+            models.Index(
+                fields=["organization", "created_at"],
+                condition=models.Q(first_response_at__isnull=True),
+                name="crm_lead_awaiting_idx",
+            ),
             # Напоминания и «Пора связаться» ищут наступивший следующий контакт.
             models.Index(
                 fields=["next_contact_at"],
@@ -107,12 +190,23 @@ class Lead(models.Model):
                 name="crm_lead_next_contact_idx",
             ),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(addiction__in=Addiction.values),
+                name="crm_valid_lead_addiction",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(readiness__in=Readiness.values),
+                name="crm_valid_lead_readiness",
+            ),
+        ]
 
 
 class LeadActivity(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     lead = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name="activities")
-    actor = models.ForeignKey(User, on_delete=models.PROTECT)
+    # Пусто — запись сделал сценарий автоматизации, а не сотрудник.
+    actor = models.ForeignKey(User, null=True, on_delete=models.PROTECT)
     kind = models.CharField(max_length=20)
     text = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)

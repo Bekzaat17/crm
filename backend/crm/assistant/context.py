@@ -1,0 +1,84 @@
+"""Досье обращения для модели: профиль, история и переписка — обезличенно."""
+
+from crm.conversations.models import Message
+from crm.sales.models import Lead
+
+from .redaction import Redactor
+
+MAX_ACTIVITIES = 60
+MAX_MESSAGES = 120
+MAX_CHARS = 40_000
+HISTORY_KINDS = ("created", "comment", "changed", "call", "task", "transcript")
+
+
+def redactor_for(lead: Lead) -> Redactor:
+    names = {lead.client.name: "Пациент"}
+    for contact in lead.client.contacts.all():
+        names[contact.name] = contact.relationship or "Родственник"
+    return Redactor(names)
+
+
+def _profile(lead):
+    lines = [
+        f"Этап: {lead.stage.name}",
+        f"Источник: {lead.source or 'не указан'}",
+        f"Кто обращается: "
+        f"{lead.caller.relationship if lead.caller_id else 'сам пациент'}",
+    ]
+    if lead.addiction:
+        lines.append(f"Вид зависимости: {lead.get_addiction_display()}")
+    if lead.readiness:
+        lines.append(f"Готовность пациента: {lead.get_readiness_display()}")
+    if lead.urgent:
+        lines.append("Отмечено как срочное")
+    return lines
+
+
+def _history(lead):
+    activities = lead.activities.filter(kind__in=HISTORY_KINDS).order_by("-created_at")[
+        :MAX_ACTIVITIES
+    ]
+    return [
+        f"{a.created_at:%d.%m %H:%M} — {a.text}" for a in reversed(list(activities))
+    ]
+
+
+def _messages(lead):
+    messages = (
+        Message.objects.filter(conversation__lead=lead)
+        .exclude(text="")
+        .order_by("-sent_at", "-position")[:MAX_MESSAGES]
+    )
+    return [
+        f"{'Клиент' if m.direction == Message.Direction.INCOMING else 'Центр'}: {m.text}"
+        for m in reversed(list(messages))
+    ]
+
+
+def _tail(lines, budget):
+    """Последние строки в пределах budget символов: старые отбрасываются."""
+    kept = []
+    for line in reversed(lines):
+        budget -= len(line) + 1
+        if budget < 0:
+            break
+        kept.append(line)
+    return list(reversed(kept))
+
+
+def lead_dossier(lead: Lead, transcript: str = "") -> str:
+    """Текст для модели. Профиль и расшифровка целиком; история и переписка
+    при превышении объёма теряют самые старые записи."""
+    redact = redactor_for(lead)
+    transcript = transcript[: MAX_CHARS // 2]
+    share = (MAX_CHARS - len(transcript)) // 2
+    sections = [
+        ("Профиль обращения", _profile(lead)),
+        ("История в CRM", _tail(_history(lead), share)),
+        ("Переписка в мессенджере", _tail(_messages(lead), share)),
+        ("Расшифровка звонка", [transcript] if transcript else []),
+    ]
+    text = "\n\n".join(
+        f"## {title}\n" + "\n".join(lines) for title, lines in sections if lines
+    )
+    return redact(text)

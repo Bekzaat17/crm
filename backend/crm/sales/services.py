@@ -1,6 +1,7 @@
 """Бизнес-операции продаж. Не зависят от HTTP и интерфейса."""
 
 from django.db import transaction
+from django.utils import timezone
 
 from crm.core.errors import ApiError
 from crm.core.phones import phone_digits
@@ -11,7 +12,7 @@ from crm.organizations.models import Branch, Membership
 from crm.organizations.permissions import Perm, can
 
 from . import events
-from .lead_changes import ChangeContext, apply_changes
+from .lead_changes import PROFILE_RULES, ChangeContext, apply_changes
 from .models import Client, Lead, LeadActivity, LeadStageChange, RelatedContact
 from .pipeline import initial_stage
 from .selectors import find_client, find_lead
@@ -136,20 +137,55 @@ def create_lead(actor, company_id, data):
     assignee_id = data.get("assignee_id", str(member.id))
     if not can(member, Perm.ASSIGN_LEADS) and str(assignee_id) != str(member.id):
         raise ApiError("Менеджер может назначить обращение только себе.", 403)
-    lead = Lead.objects.create(
-        organization_id=company_id,
-        client=client,
+    return open_lead(
+        actor,
+        company_id,
+        client,
         assignee=company_assignee(company_id, assignee_id),
         branch=company_branch(company_id, data.get("branch_id")),
-        stage=initial_stage(company_id),
         title=clean_text(data.get("title"), "Название обращения", 240),
-        source=optional(data, "source", 120),
+        profile=data,
     )
-    LeadActivity.objects.create(
-        lead=lead, actor=actor, kind="created", text="Обращение создано"
+
+
+def open_lead(
+    actor,
+    company_id,
+    client,
+    *,
+    assignee,
+    branch,
+    title,
+    profile=None,
+    note="Обращение создано",
+    by_staff=True,
+):
+    """Новое обращение в начальном этапе, с историей и событием.
+
+    Права не проверяет: вызывающий сервис уже проверил доступ, клиента,
+    ответственного и филиал этой компании. by_staff=False — заявка пришла
+    извне (сайт): actor только автор записи, событие публикуется без автора,
+    поэтому ответственный получит уведомление.
+    """
+    lead = Lead(
+        organization_id=company_id,
+        client=client,
+        assignee=assignee,
+        branch=branch,
+        stage=initial_stage(company_id),
+        title=title,
     )
+    # Те же правила, что и в карточке: источник, кто обращается, профиль.
+    apply_changes(
+        lead,
+        profile or {},
+        ChangeContext(None, company_id, company_assignee),
+        PROFILE_RULES,
+    )
+    lead.save()
+    LeadActivity.objects.create(lead=lead, actor=actor, kind="created", text=note)
     LeadStageChange.objects.create(lead=lead, to_stage=lead.stage, actor=actor)
-    events.lead_created(lead, actor)
+    events.lead_created(lead, actor if by_staff else None)
     return lead
 
 
@@ -165,6 +201,8 @@ def update_lead(actor, company_id, lead_id, data):
     changes = apply_changes(
         lead, data, ChangeContext(member, company_id, company_assignee)
     )
+    if lead.stage_id != previous_stage_id:
+        lead.mark_responded(timezone.now())
     lead.version += 1
     lead.save()
     if lead.stage_id != previous_stage_id:

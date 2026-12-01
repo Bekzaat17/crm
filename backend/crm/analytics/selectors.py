@@ -6,6 +6,7 @@
 """
 
 from collections import Counter
+from statistics import median
 
 from django.db.models import Count, F
 from django.utils import timezone
@@ -24,6 +25,8 @@ NO_SOURCE = "Не указан"
 NO_REASON = "Без причины"
 OTHER = "Другие"
 TOP = 8
+# Цель по скорости реакции: родственник в остром состоянии не ждёт дольше.
+RESPONSE_TARGET_MINUTES = 15
 
 
 def _rate(part, whole):
@@ -54,7 +57,7 @@ class Report:
         self.created = list(
             leads.filter(
                 created_at__gte=period.start, created_at__lt=period.end
-            ).values("created_at", "source", "assignee_id")
+            ).values("created_at", "first_response_at", "source", "assignee_id")
         )
         self.admitted = self._outcomes(Kind.ADMITTED)
         self.refused = self._outcomes(Kind.REFUSED)
@@ -90,6 +93,22 @@ class Report:
             "admitted": admitted,
             "refused": len(self.refused),
             "conversion": _rate(admitted, created),
+        }
+
+    def response(self):
+        """Скорость первого ответа по обращениям, созданным за период."""
+        minutes = [
+            (lead["first_response_at"] - lead["created_at"]).total_seconds() / 60
+            for lead in self.created
+            if lead["first_response_at"]
+        ]
+        fast = sum(1 for value in minutes if value <= RESPONSE_TARGET_MINUTES)
+        return {
+            "responded": len(minutes),
+            "waiting": len(self.created) - len(minutes),
+            "median_minutes": round(median(minutes)) if minutes else None,
+            "within_target": _rate(fast, len(minutes)),
+            "target_minutes": RESPONSE_TARGET_MINUTES,
         }
 
     def series(self):
@@ -193,6 +212,7 @@ class Report:
             "scope": "company" if self.see_all else "own",
             "assignees": self.assignees(),
             "totals": self.totals(),
+            "response": self.response(),
             "series": self.series(),
             "sources": self.sources(),
             "refusal_reasons": self.refusal_reasons(),

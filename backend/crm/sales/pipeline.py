@@ -24,11 +24,14 @@ from .models import Lead, LeadActivity, LeadStageChange, PipelineStage
 
 Kind = PipelineStage.Kind
 MAX_STAGES = 30
+# Путь клиента рехаба: консультация родственников, мотивация пациента,
+# выезд за ним и детокс до поступления на реабилитацию.
 DEFAULT_STAGES = (
     ("Новое", Kind.OPEN, "#64748b"),
-    ("В работе", Kind.OPEN, "#2563eb"),
     ("Консультация", Kind.OPEN, "#7c3aed"),
-    ("Ожидаем поступление", Kind.OPEN, "#d97706"),
+    ("Мотивация", Kind.OPEN, "#2563eb"),
+    ("Выезд", Kind.OPEN, "#d97706"),
+    ("Детокс", Kind.OPEN, "#0891b2"),
     ("Поступил", Kind.ADMITTED, "#16a34a"),
     ("Отказ", Kind.REFUSED, "#dc2626"),
 )

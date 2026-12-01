@@ -7,10 +7,21 @@ from crm.core.phones import phone_digits
 from crm.organizations.context import get_membership
 from crm.organizations.models import Branch, Membership
 from crm.organizations.permissions import Perm, can
+from crm.work.kinds import POLICIES
+from crm.work.serializers import kind_data
 
-from . import pipeline, services
+from . import calls, pipeline, services, sources
+from .models import Addiction, Readiness
 from .selectors import clients_for, find_client, find_lead, leads_for
-from .serializers import client_data, lead_data, stage_data
+from .serializers import (
+    choices_data,
+    client_data,
+    lead_data,
+    source_data,
+    stage_data,
+)
+
+LEAD_RELATED = ("client", "assignee__user", "stage", "caller")
 
 
 def digits_filter(field, query):
@@ -40,6 +51,10 @@ def metadata(request, organization_id):
                     organization_id=organization_id, is_active=True
                 ).order_by("name")
             ],
+            "sources": [s.name for s in sources.active_sources(organization_id)],
+            "addictions": choices_data(Addiction.choices),
+            "readiness": choices_data(Readiness.choices),
+            "task_kinds": [kind_data(p) for p in POLICIES.values()],
             "can_assign": can(m, Perm.ASSIGN_LEADS),
             "can_send": can(m, Perm.SEND_ADMISSIONS),
             "can_manage_pipeline": can(m, Perm.MANAGE_PIPELINE),
@@ -92,7 +107,7 @@ def client_detail(request, organization_id, client_id):
         lead_data(x)
         for x in leads_for(m)
         .filter(client=client)
-        .select_related("client", "assignee__user", "stage")
+        .select_related(*LEAD_RELATED)
         .order_by("-created_at")
     ]
     return JsonResponse(result)
@@ -132,9 +147,7 @@ def leads(request, organization_id):
         str(x["stage"]): x["n"] for x in qs.values("stage").annotate(n=Count("id"))
     }
     rows, total, more = page(
-        qs.select_related("client", "assignee__user", "stage").order_by(
-            "-updated_at", "id"
-        ),
+        qs.select_related(*LEAD_RELATED).order_by("-updated_at", "id"),
         request.GET.get("page", "1"),
     )
     return JsonResponse(
@@ -156,12 +169,17 @@ def lead_detail(request, organization_id, lead_id):
         else find_lead(m, lead_id)
     )
     result = lead_data(lead)
+    # Варианты «Кто обращается»: контактные лица карточки этого клиента.
+    result["client_contacts"] = [
+        dict(id=str(c.id), name=c.name, relationship=c.relationship)
+        for c in lead.client.contacts.order_by("name")
+    ]
     result["activities"] = [
         dict(
             id=str(a.id),
             text=a.text,
             kind=a.kind,
-            actor=a.actor.name,
+            actor=a.actor.name if a.actor_id else "Сценарий",
             created_at=a.created_at.isoformat(),
         )
         for a in lead.activities.select_related("actor").order_by("-created_at", "id")[
@@ -229,3 +247,40 @@ def edit_contact(request, organization_id, client_id, contact_id):
 def delete_contact(request, organization_id, client_id, contact_id):
     services.delete_contact(request.user, organization_id, client_id, contact_id)
     return JsonResponse({"message": "Контактное лицо удалено."})
+
+
+@endpoint(["GET", "POST"], authenticated=True)
+def lead_sources(request, organization_id):
+    if request.method == "POST":
+        source = sources.create_source(request.user, organization_id, request.payload)
+        return JsonResponse(source_data(source), status=201)
+    get_membership(request.user, organization_id, Perm.MANAGE_PIPELINE)
+    return JsonResponse(
+        {"items": [source_data(s) for s in sources.all_sources(organization_id)]}
+    )
+
+
+@endpoint(["POST"], authenticated=True)
+def edit_lead_source(request, organization_id, source_id):
+    source = sources.rename_source(
+        request.user, organization_id, source_id, request.payload
+    )
+    return JsonResponse(source_data(source))
+
+
+@endpoint(["POST"], authenticated=True)
+def archive_lead_source(request, organization_id, source_id):
+    source = sources.set_source_active(request.user, organization_id, source_id, False)
+    return JsonResponse(source_data(source))
+
+
+@endpoint(["POST"], authenticated=True)
+def restore_lead_source(request, organization_id, source_id):
+    source = sources.set_source_active(request.user, organization_id, source_id, True)
+    return JsonResponse(source_data(source))
+
+
+@endpoint(["POST"], authenticated=True)
+def log_call(request, organization_id, lead_id):
+    lead = calls.log_call(request.user, organization_id, lead_id, request.payload)
+    return JsonResponse(lead_data(lead), status=201)

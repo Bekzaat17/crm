@@ -6,6 +6,7 @@ import type { LeadRecord, PipelineMeta } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
 import { ErrorAlert } from "@/components/ui/feedback";
 import { fields } from "@/components/ui/form";
+import { LeadProfileFields, profilePayload } from "./lead-profile-fields";
 
 export function LeadForm({
   root,
@@ -30,6 +31,8 @@ export function LeadForm({
         },
         ...meta.stages,
       ];
+  const branchName =
+    meta.branches.find((b) => b.id === lead.branch_id)?.name || "В архиве";
   const refused = stages.find((s) => s.id === stageId)?.kind === "refused";
   return (
     <form
@@ -39,7 +42,7 @@ export function LeadForm({
         const data = fields(e.currentTarget);
         void run(async () => {
           await api<LeadRecord>(`${root}/leads/${lead.id}`, {
-            ...data,
+            ...profilePayload(data),
             version: lead.version,
             next_contact_at: fromLocalInput(data.next_contact_at),
           });
@@ -73,8 +76,12 @@ export function LeadForm({
           </select>
         </label>
         <label>
-          Источник
-          <input name="source" maxLength={120} defaultValue={lead.source} />
+          Следующий контакт
+          <input
+            name="next_contact_at"
+            type="datetime-local"
+            defaultValue={toLocalInput(lead.next_contact_at)}
+          />
         </label>
       </div>
       {refused && (
@@ -109,14 +116,15 @@ export function LeadForm({
           </select>
         </label>
         <label>
-          Следующий контакт
-          <input
-            name="next_contact_at"
-            type="datetime-local"
-            defaultValue={toLocalInput(lead.next_contact_at)}
-          />
+          Филиал
+          <input value={branchName} disabled />
         </label>
       </div>
+      <LeadProfileFields
+        meta={meta}
+        lead={lead}
+        contacts={lead.client_contacts}
+      />
       <p className="small muted">
         Этап с типом «Поступил» фиксирует факт в CRM. Передача резидента в
         RehubPro подтверждается отдельно ниже.

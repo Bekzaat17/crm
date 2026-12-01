@@ -9,10 +9,14 @@ def lead_conversations(member, lead_id):
     lead = find_lead(member, lead_id)
     return (
         Conversation.objects.filter(lead=lead)
+        .select_related("account")
         .prefetch_related(
             Prefetch(
                 "messages",
-                queryset=Message.objects.order_by("batch__created_at", "position"),
+                # Импорт — по порядку фрагментов; сообщения каналов — по времени.
+                queryset=Message.objects.select_related("delivery").order_by(
+                    "batch__created_at", "position", "created_at"
+                ),
             ),
             Prefetch(
                 "imports",

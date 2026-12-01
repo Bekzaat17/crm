@@ -4,6 +4,7 @@
 сотрудник видит в CRM после входа.
 """
 
+from crm.conversations.models import Source
 from crm.events.registry import subscriber
 from crm.events.types import EventType
 from crm.organizations.models import Membership
@@ -45,4 +46,31 @@ def notify_new_assignee(event):
             body=ASSIGNED_TEXT,
             url=f"/c/{event.organization_id}/leads/{event.subject_id}",
             user=member.user,
+        )
+
+
+@subscriber("notifications.message_received", EventType.MESSAGE_RECEIVED)
+def notify_about_message(event):
+    """Клиент написал в мессенджер: сообщить ответственному. Сообщение,
+    которое сотрудник сам передал расширением, уведомления не создаёт."""
+    lead = (
+        Lead.objects.filter(pk=event.subject_id, organization_id=event.organization_id)
+        .select_related("assignee__user")
+        .first()
+    )
+    if lead is None or not lead.assignee.is_active:
+        return
+    user = lead.assignee.user
+    if user.pk == event.actor_id:
+        return
+    source = Source(event.data["source"]).label
+    for channel in enabled_channels(user):
+        enqueue(
+            channel=channel,
+            kind="message.received",
+            dedup_key=f"event:{event.id}:{channel}",
+            subject=SUBJECT,
+            body=f"Клиент написал в {source}. Откройте CRM, чтобы ответить.",
+            url=f"/c/{event.organization_id}/leads/{event.subject_id}",
+            user=user,
         )

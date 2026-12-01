@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { ErrorAlert } from "@/components/ui/feedback";
 import { fields } from "@/components/ui/form";
 import { useCompany } from "@/components/workspace/company-context";
+import { LeadProfileFields, profilePayload } from "./lead-profile-fields";
 
 type Suggestion = Pick<ClientRecord, "id" | "name" | "phone">;
 
@@ -50,7 +51,10 @@ export function NewLeadDialog({
           e.preventDefault();
           const data = fields(e.currentTarget);
           void run(async () => {
-            const lead = await api<LeadRecord>(`${root}/leads`, data);
+            const lead = await api<LeadRecord>(
+              `${root}/leads`,
+              profilePayload(data),
+            );
             router.push(`${base}/leads/${lead.id}`);
           });
         }}
@@ -101,14 +105,7 @@ export function NewLeadDialog({
             placeholder="Например, первичная консультация"
           />
         </label>
-        <label>
-          Источник
-          <input
-            name="source"
-            maxLength={120}
-            placeholder="Сайт, звонок, рекомендация…"
-          />
-        </label>
+        <LeadProfileFields meta={meta} />
         <div className="form-grid">
           <label>
             Ответственный

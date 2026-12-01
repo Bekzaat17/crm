@@ -19,5 +19,6 @@ urlpatterns = [
     path("ext/conversations/untrack/", views.ext_untrack),
     path("ext/match/", views.ext_match),
     path("ext/leads/", views.ext_leads),
+    path("ext/inquiries/", views.ext_create_lead),
     path("ext/imports/", views.ext_import),
 ]

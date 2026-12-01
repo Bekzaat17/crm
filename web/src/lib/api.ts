@@ -39,12 +39,17 @@ function redirectToLogin() {
   window.location.assign("/login");
 }
 
-export async function api<T>(
+async function send<T>(
   path: string,
-  data?: Record<string, unknown>,
+  method: "GET" | "POST",
+  body?: BodyInit,
+  contentType?: string,
 ): Promise<T> {
-  const method = data === undefined ? "GET" : "POST";
   if (method === "POST" && !csrfToken) await api<Session>("auth/session");
+  const headers: Record<string, string> = {};
+  if (method === "POST") headers["X-CSRFToken"] = csrfToken;
+  // Для FormData тип и границу частей выставляет сам браузер.
+  if (contentType) headers["Content-Type"] = contentType;
   let response: Response;
   try {
     const [pathname, query] = path.split("?");
@@ -52,11 +57,8 @@ export async function api<T>(
       method,
       credentials: "same-origin",
       cache: "no-store",
-      headers:
-        data === undefined
-          ? {}
-          : { "Content-Type": "application/json", "X-CSRFToken": csrfToken },
-      body: data === undefined ? undefined : JSON.stringify(data),
+      headers,
+      body,
     });
   } catch {
     throw new ApiError(
@@ -76,6 +78,18 @@ export async function api<T>(
       response.status,
     );
   return result as T;
+}
+
+/** GET без данных, POST с JSON-телом. */
+export function api<T>(path: string, data?: Record<string, unknown>) {
+  return data === undefined
+    ? send<T>(path, "GET")
+    : send<T>(path, "POST", JSON.stringify(data), "application/json");
+}
+
+/** Загрузка файла: POST multipart/form-data. */
+export function upload<T>(path: string, form: FormData) {
+  return send<T>(path, "POST", form);
 }
 
 export function errorMessage(error: unknown) {

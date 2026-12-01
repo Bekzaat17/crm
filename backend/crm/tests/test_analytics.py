@@ -37,11 +37,11 @@ class AnalyticsTests(SalesFixtures):
         lead = self.lead()
         self.post(
             self.url(f"stages/{self.stage('Новое')}/archive"),
-            {"move_to": self.stage("В работе")},
+            {"move_to": self.stage("Мотивация")},
         )
         last = LeadStageChange.objects.filter(lead=lead).latest("id")
         self.assertEqual(
-            (last.from_stage.name, last.to_stage.name), ("Новое", "В работе")
+            (last.from_stage.name, last.to_stage.name), ("Новое", "Мотивация")
         )
 
     def test_totals_sources_and_reasons(self):

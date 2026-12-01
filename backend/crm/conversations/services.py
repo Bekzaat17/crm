@@ -18,6 +18,7 @@ from crm.core.validation import clean_text, identifier
 from crm.sales.models import LeadActivity
 from crm.sales.selectors import find_lead
 
+from . import events
 from .models import Conversation, ImportBatch, Message, Source
 from .validation import clean_external_id, clean_source
 
@@ -94,6 +95,19 @@ def batch_result(batch):
     }
 
 
+def _update_reply_state(lead, conversation, fresh, actor):
+    """Последнее новое сообщение решает, ждёт ли клиент ответа: входящее —
+    ждёт, исходящее — сотрудник уже ответил."""
+    _, last = fresh[-1]
+    at = last["sent_at"] or timezone.now()
+    if last["direction"] == Message.Direction.INCOMING:
+        lead.message_received(at)
+        events.message_received(lead, conversation, actor)
+    else:
+        lead.replied(at)
+    lead.save(update_fields=["awaiting_reply_since", "first_response_at", "updated_at"])
+
+
 @transaction.atomic
 def import_fragment(context, data):
     member, token = context.member, context.token
@@ -117,6 +131,7 @@ def import_fragment(context, data):
     messages = clean_messages(data.get("messages"))
     conversation, _ = Conversation.objects.select_for_update().get_or_create(
         organization_id=member.organization_id,
+        account=None,
         source=source,
         external_id=external_id,
         defaults=dict(
@@ -156,6 +171,7 @@ def import_fragment(context, data):
     conversation.save(update_fields=["updated_at"])
     if not fresh:
         return batch_result(batch), True  # без новых сообщений история не засоряется
+    _update_reply_state(lead, conversation, fresh, member.user)
     LeadActivity.objects.create(
         lead=lead,
         actor=member.user,

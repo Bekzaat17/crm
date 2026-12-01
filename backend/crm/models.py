@@ -1,6 +1,9 @@
 """Реестр моделей приложения crm. Модели принадлежат доменным пакетам."""
 
 from crm.accounts.models import User, UserManager
+from crm.assistant.models import AssistantRun, AssistantSettings
+from crm.automation.models import Scenario, ScenarioRun
+from crm.channels.models import ChannelAccount, ChannelDelivery
 from crm.conversations.models import (
     Conversation,
     ExtensionToken,
@@ -9,6 +12,7 @@ from crm.conversations.models import (
 )
 from crm.core.models import RateLimitBucket
 from crm.events.models import DomainEvent, EventDelivery
+from crm.intake.models import DistributionRule, LeadAttribution, WebForm
 from crm.integrations.models import AdmissionTransfer, DeliveryAttempt, RehubCenter
 from crm.notifications.models import (
     NotificationPreference,
@@ -30,6 +34,7 @@ from crm.sales.models import (
     Client,
     Lead,
     LeadActivity,
+    LeadSource,
     LeadStageChange,
     PipelineStage,
     RelatedContact,
@@ -37,6 +42,10 @@ from crm.sales.models import (
 from crm.work.models import FollowUpTask
 
 __all__ = [
+    "AssistantRun",
+    "AssistantSettings",
+    "ChannelAccount",
+    "ChannelDelivery",
     "Conversation",
     "DomainEvent",
     "EventDelivery",
@@ -55,10 +64,13 @@ __all__ = [
     "Branch",
     "Client",
     "DeliveryAttempt",
+    "DistributionRule",
     "FollowUpTask",
     "Invitation",
     "Lead",
     "LeadActivity",
+    "LeadAttribution",
+    "LeadSource",
     "LeadStageChange",
     "Membership",
     "Organization",
@@ -66,6 +78,9 @@ __all__ = [
     "RateLimitBucket",
     "RehubCenter",
     "RelatedContact",
+    "Scenario",
+    "ScenarioRun",
     "User",
+    "WebForm",
     "UserManager",
 ]

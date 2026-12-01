@@ -14,6 +14,13 @@ export type Report = {
   scope: "company" | "own";
   assignees: { id: string; name: string }[];
   totals: Totals;
+  response: {
+    responded: number;
+    waiting: number;
+    median_minutes: number | null;
+    within_target: number | null;
+    target_minutes: number;
+  };
   series: SeriesPoint[];
   sources: { name: string; created: number; admitted: number }[];
   refusal_reasons: { reason: string; count: number }[];

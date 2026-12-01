@@ -33,12 +33,28 @@ def lead_data(lead):
         assignee_name=lead.assignee.user.name,
         branch_id=str(lead.branch_id),
         source=lead.source,
+        caller_id=str(lead.caller_id) if lead.caller_id else "",
+        caller_name=lead.caller.name if lead.caller_id else "",
+        caller_relationship=lead.caller.relationship if lead.caller_id else "",
+        caller_phone=lead.caller.phone if lead.caller_id else "",
+        addiction=lead.addiction,
+        addiction_label=lead.get_addiction_display() if lead.addiction else "",
+        readiness=lead.readiness,
+        readiness_label=lead.get_readiness_display() if lead.readiness else "",
+        urgent=lead.urgent,
         stage=str(lead.stage_id),
         stage_label=lead.stage.name,
         stage_kind=lead.stage.kind,
         refusal_reason=lead.refusal_reason,
         next_contact_at=lead.next_contact_at.isoformat()
         if lead.next_contact_at
+        else "",
+        first_response_at=lead.first_response_at.isoformat()
+        if lead.first_response_at
+        else "",
+        created_at=lead.created_at.isoformat(),
+        awaiting_reply_since=lead.awaiting_reply_since.isoformat()
+        if lead.awaiting_reply_since
         else "",
         version=lead.version,
         updated_at=lead.updated_at.isoformat(),
@@ -59,3 +75,17 @@ def stage_data(stage):
     if hasattr(stage, "lead_count"):
         data["lead_count"] = stage.lead_count
     return data
+
+
+def source_data(source):
+    return dict(
+        id=str(source.id),
+        name=source.name,
+        is_active=source.is_active,
+        version=source.version,
+    )
+
+
+def choices_data(choices):
+    """Перечень для выпадающего списка без пустого значения «Не указано»."""
+    return [dict(value=value, label=label) for value, label in choices if value]

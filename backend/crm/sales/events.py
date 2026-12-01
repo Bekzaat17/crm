@@ -63,3 +63,13 @@ def leads_moved(lead_ids, actor, *, from_stage, to_stage, reason):
             "reason": reason,
         },
     )
+
+
+def lead_contacted(lead, actor, outcome):
+    publish(
+        EventType.LEAD_CONTACTED,
+        organization_id=lead.organization_id,
+        subject_id=lead.id,
+        actor=actor,
+        data={"outcome": outcome.value, "stage_kind": lead.stage.kind},
+    )

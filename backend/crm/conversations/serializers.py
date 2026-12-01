@@ -21,6 +21,8 @@ def message_data(message):
         "sent_at": message.sent_at.isoformat() if message.sent_at else None,
         "text": message.text,
         "has_attachment": message.has_attachment,
+        # Статус отправки ответа через канал компании; у импорта его нет.
+        "delivery": getattr(getattr(message, "delivery", None), "status", ""),
     }
 
 
@@ -33,6 +35,8 @@ def conversation_data(conversation, limit=200):
         "source": conversation.source,
         "source_label": conversation.get_source_display(),
         "title": conversation.title,
+        "channel": conversation.account.name if conversation.account_id else "",
+        "can_reply": bool(conversation.account_id and conversation.account.is_active),
         "message_count": total,
         "messages": [message_data(m) for m in messages[max(0, total - limit) :]],
         "imports": [

@@ -145,3 +145,13 @@ select {
   padding-right: 30px;
   text-overflow: ellipsis;
 }
+details#create {
+  margin-top: 12px;
+  border-top: 1px solid #e5e9f0;
+  padding-top: 8px;
+}
+details#create summary {
+  cursor: pointer;
+  color: #2563eb;
+  font-weight: 600;
+}

@@ -120,6 +120,24 @@ CENTER_ALLOWED_DOMAINS = tuple(
     if x.strip()
 )
 
+# ИИ-помощник (crm/assistant). Без провайдера помощник выключен.
+# ollama — модель на своём сервере (CRM_AI_BASE_URL, по умолчанию
+# http://127.0.0.1:11434/v1); openai и anthropic — внешние: компания включает их
+# отдельным согласием. Распознавание звонков — OpenAI-совместимый сервис.
+CRM_AI = {
+    "provider": os.getenv("CRM_AI_PROVIDER", "").strip().lower(),
+    "model": os.getenv("CRM_AI_MODEL", "").strip(),
+    "base_url": os.getenv("CRM_AI_BASE_URL", "").strip(),
+    "api_key": os.getenv("CRM_AI_API_KEY", ""),
+    "transcribe_url": os.getenv("CRM_AI_TRANSCRIBE_URL", "").strip(),
+    "transcribe_model": os.getenv("CRM_AI_TRANSCRIBE_MODEL", "").strip(),
+    "transcribe_api_key": os.getenv("CRM_AI_TRANSCRIBE_API_KEY", ""),
+    "timeout": float(os.getenv("CRM_AI_TIMEOUT", "180")),
+}
+
+# Версия Graph API для WhatsApp Business Cloud API (кабинет Meta → API Setup).
+CRM_WHATSAPP_API_VERSION = os.getenv("CRM_WHATSAPP_API_VERSION", "v23.0")
+
 # Уведомления. Без токена или VAPID-ключей соответствующий канал выключен.
 TELEGRAM_BOT_TOKEN = os.getenv("CRM_TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_BOT_USERNAME = os.getenv("CRM_TELEGRAM_BOT_USERNAME", "").lstrip("@")

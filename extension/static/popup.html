@@ -44,6 +44,34 @@
           Новые сообщения будут передаваться автоматически, пока чат открыт в
           браузере.
         </p>
+        <details id="create">
+          <summary>Нет обращения? Создать новое</summary>
+          <form id="create-form">
+            <label
+              >Кто пишет <input id="create-name" required maxlength="240"
+            /></label>
+            <label
+              >Кем приходится пациенту
+              <select id="create-relationship">
+                <option value="">Сам пациент</option>
+                <option>Мать</option>
+                <option>Отец</option>
+                <option>Жена</option>
+                <option>Муж</option>
+                <option>Сын</option>
+                <option>Дочь</option>
+                <option>Брат</option>
+                <option>Сестра</option>
+                <option>Другой родственник</option>
+                <option>Друг или знакомый</option>
+              </select></label
+            >
+            <label
+              >Телефон <input id="create-phone" type="tel" maxlength="40"
+            /></label>
+            <button type="submit">Создать обращение и отслеживать</button>
+          </form>
+        </details>
       </div>
       <ul id="warnings" class="warnings"></ul>
     </section>

@@ -4,6 +4,9 @@ export type Perm =
   | "manage_branches"
   | "manage_pipeline"
   | "manage_centers"
+  | "manage_intake"
+  | "manage_ai"
+  | "manage_automation"
   | "view_audit"
   | "view_all_leads"
   | "assign_leads"
@@ -90,20 +93,56 @@ export type LeadRecord = {
   assignee_name: string;
   branch_id: string;
   source: string;
+  caller_id: string;
+  caller_name: string;
+  caller_relationship: string;
+  caller_phone: string;
+  addiction: string;
+  addiction_label: string;
+  readiness: string;
+  readiness_label: string;
+  urgent: boolean;
   stage: string;
   stage_label: string;
   stage_kind: StageKind;
   refusal_reason: string;
   next_contact_at: string;
+  first_response_at: string;
+  awaiting_reply_since: string;
+  created_at: string;
   version: number;
   updated_at: string;
   activities?: Activity[];
+  client_contacts?: Pick<Contact, "id" | "name" | "relationship">[];
+};
+
+export type Choice = { value: string; label: string };
+
+export type TaskKind =
+  "call" | "consultation" | "motivation" | "visit" | "other";
+
+export type TaskKindInfo = {
+  value: TaskKind;
+  label: string;
+  default_title: string;
+  needs_location: boolean;
+};
+
+export type LeadSource = {
+  id: string;
+  name: string;
+  is_active: boolean;
+  version: number;
 };
 
 export type PipelineMeta = {
   stages: Stage[];
   assignees: { id: string; name: string }[];
   branches: { id: string; name: string }[];
+  sources: string[];
+  addictions: Choice[];
+  readiness: Choice[];
+  task_kinds: TaskKindInfo[];
   can_assign: boolean;
   can_send: boolean;
   can_manage_pipeline: boolean;
@@ -119,6 +158,10 @@ export type Page<T> = {
 export type Task = {
   id: string;
   title: string;
+  kind: TaskKind;
+  kind_label: string;
+  location: string;
+  team: string;
   lead_id: string;
   lead_title: string;
   client_name: string;
@@ -155,4 +198,114 @@ export type AuditEvent = {
   action: string;
   actor: string;
   created_at: string;
+};
+
+export type CallOutcome = "reached" | "no_answer" | "busy" | "wrong_number";
+
+export type PhoneMatch = {
+  client_id: string;
+  client_name: string;
+  matched: string;
+  open_leads: { id: string; title: string; stage: string }[];
+};
+
+export type DistributionRule = {
+  mode: "manual" | "round_robin" | "least_loaded";
+  modes: Choice[];
+  participants: string[];
+  version: number;
+};
+
+export type WebForm = {
+  id: string;
+  name: string;
+  public_key: string;
+  source: string;
+  branch_id: string;
+  is_active: boolean;
+  version: number;
+  created_at: string;
+};
+
+export type AssistantInfo = {
+  configured: boolean;
+  provider: string;
+  external: boolean;
+  transcription: boolean;
+  enabled: boolean;
+  allow_external: boolean;
+  can_analyze: boolean;
+  can_analyze_calls: boolean;
+  version: number;
+};
+
+export type AssistantResult = {
+  summary: string;
+  next_step: string;
+  addiction: string;
+  readiness: string;
+  urgent: boolean;
+  risks: string[];
+};
+
+export type AssistantRun = {
+  id: string;
+  kind: "analysis" | "call";
+  kind_label: string;
+  status: "pending" | "sending" | "retry" | "done" | "failed";
+  status_label: string;
+  error: string;
+  result: AssistantResult | Record<string, never>;
+  model: string;
+  created_at: string;
+  finished_at: string;
+};
+
+export type ScenarioParam = {
+  name: string;
+  label: string;
+  kind: "duration" | "stage" | "task_kind" | "text";
+  choices?: { value: number | string; label: string }[];
+};
+
+export type ScenarioRecipe = {
+  code: string;
+  title: string;
+  description: string;
+  repeatable: boolean;
+  params: ScenarioParam[];
+};
+
+export type Scenario = {
+  id: string;
+  recipe: string;
+  title: string;
+  description: string;
+  enabled: boolean;
+  params: Record<string, string | number>;
+  version: number;
+  problem: string;
+};
+
+export type ScenarioRunRecord = {
+  id: number;
+  title: string;
+  summary: string;
+  created_at: string;
+};
+
+export type ChannelAccount = {
+  id: string;
+  provider: "telegram_bot" | "whatsapp_cloud";
+  provider_label: string;
+  name: string;
+  external_id: string;
+  source: string;
+  branch_id: string;
+  is_active: boolean;
+  webhook_url: string;
+  last_event_at: string;
+  last_error: string;
+  version: number;
+  verify_token?: string;
 };

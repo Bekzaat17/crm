@@ -1,8 +1,9 @@
 "use client";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
-import { formatDateTime } from "@/lib/format";
-import type { LeadRecord, Task } from "@/lib/types";
+import { formatDateTime, formatDay } from "@/lib/format";
+import type { LeadRecord, PipelineMeta, Task } from "@/lib/types";
+import { useResource } from "@/lib/use-resource";
 import { useInterval } from "@/lib/use-interval";
 import { usePagedList } from "@/lib/use-paged-list";
 import { ErrorAlert, LoadingState, LoadMore } from "@/components/ui/feedback";
@@ -26,12 +27,27 @@ function matches(task: Task, status: string) {
   return status === "overdue" ? task.overdue : true;
 }
 
+/** Задачи по дням: выезды и звонки удобнее планировать списком на день. */
+function groupByDay(tasks: Task[]) {
+  const groups: { day: string; tasks: Task[] }[] = [];
+  for (const task of tasks) {
+    const day = formatDay(task.due_at);
+    const last = groups[groups.length - 1];
+    if (last?.day === day) last.tasks.push(task);
+    else groups.push({ day, tasks: [task] });
+  }
+  return groups;
+}
+
 export function TasksPage() {
   const { root, base } = useCompany();
   const { item, eyebrow } = useSection();
   const [status, setStatus] = useState("open");
+  const [kind, setKind] = useState("");
+  const meta = useResource<PipelineMeta>(`${root}/pipeline`);
+  const kinds = meta.data?.task_kinds || [];
   const [editing, setEditing] = useState(false);
-  const tasks = usePagedList<Task>(`${root}/tasks`, { status });
+  const tasks = usePagedList<Task>(`${root}/tasks`, { status, kind });
   const contacts = usePagedList<LeadRecord>(`${root}/contacts-due`);
   const refresh = () => {
     tasks.reload();
@@ -67,6 +83,24 @@ export function TasksPage() {
             </option>
           ))}
         </select>
+        <label className="sr-only" htmlFor="task-kind">
+          Вид задачи
+        </label>
+        <select
+          id="task-kind"
+          value={kind}
+          onChange={(e) => {
+            setEditing(false);
+            setKind(e.target.value);
+          }}
+        >
+          <option value="">Все виды</option>
+          {kinds.map((k) => (
+            <option key={k.value} value={k.value}>
+              {k.label}
+            </option>
+          ))}
+        </select>
         <span className="small muted">Задач: {tasks.total}</span>
         <button className="text-button" onClick={refresh}>
           Обновить
@@ -76,7 +110,13 @@ export function TasksPage() {
         Задачи создаются в карточке обращения. Напоминания приходят и в
         уведомления, если они включены в настройках.
       </p>
-      <ErrorAlert message={tasks.error || contacts.error} onRetry={refresh} />
+      <ErrorAlert
+        message={tasks.error || contacts.error || meta.error}
+        onRetry={() => {
+          refresh();
+          meta.reload();
+        }}
+      />
       {tasks.loading && !tasks.items.length ? (
         <LoadingState text="Загружаем задачи…" />
       ) : !tasks.items.length ? (
@@ -86,24 +126,35 @@ export function TasksPage() {
         </div>
       ) : (
         <div className="task-list">
-          {tasks.items.map((task) => (
-            <TaskItem
-              key={`${task.id}-${task.version}`}
-              task={task}
-              root={root}
-              leadHref={`${base}/leads/${task.lead_id}`}
-              onEditing={setEditing}
-              onSaved={(saved) => {
-                // Строка обновляется на месте; если задача больше не подходит
-                // под фильтр (выполнена в «Открытых»), она убирается из списка.
-                tasks.setItems((items) =>
-                  items
-                    .map((t) => (t.id === saved.id ? saved : t))
-                    .filter((t) => t.id !== saved.id || matches(t, status)),
-                );
-                contacts.reload();
-              }}
-            />
+          {groupByDay(tasks.items).map((group) => (
+            <Fragment key={group.day}>
+              <h3 className="task-day">{group.day}</h3>
+              {group.tasks.map((task) => (
+                <TaskItem
+                  key={`${task.id}-${task.version}`}
+                  task={task}
+                  kinds={kinds}
+                  root={root}
+                  leadHref={`${base}/leads/${task.lead_id}`}
+                  onEditing={setEditing}
+                  onSaved={(saved) => {
+                    // Строка обновляется на месте; если задача больше не
+                    // подходит под фильтр (выполнена в «Открытых»), она
+                    // убирается из списка.
+                    tasks.setItems((items) =>
+                      items
+                        .map((t) => (t.id === saved.id ? saved : t))
+                        .filter(
+                          (t) =>
+                            t.id !== saved.id ||
+                            (matches(t, status) && (!kind || t.kind === kind)),
+                        ),
+                    );
+                    contacts.reload();
+                  }}
+                />
+              ))}
+            </Fragment>
           ))}
         </div>
       )}

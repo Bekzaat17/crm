@@ -1,5 +1,4 @@
 "use client";
-import { useState } from "react";
 import { api } from "@/lib/api";
 import type { Branch } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
@@ -7,84 +6,7 @@ import { useResource } from "@/lib/use-resource";
 import { ErrorAlert, LoadingState } from "@/components/ui/feedback";
 import { fields } from "@/components/ui/form";
 import { useCompany } from "@/components/workspace/company-context";
-
-function BranchRow({
-  branch,
-  path,
-  onSaved,
-}: {
-  branch: Branch;
-  path: string;
-  onSaved: () => void;
-}) {
-  const [editing, setEditing] = useState(false);
-  const { busy, error, run } = useMutation(() => {
-    setEditing(false);
-    onSaved();
-  });
-  return (
-    <div className={`settings-row ${branch.is_active ? "" : "archived"}`}>
-      {editing ? (
-        <form
-          className="inline-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = fields(e.currentTarget);
-            void run(() => api(path, { ...data, version: branch.version }));
-          }}
-        >
-          <label className="sr-only" htmlFor={`branch-${branch.id}`}>
-            Название филиала
-          </label>
-          <input
-            id={`branch-${branch.id}`}
-            name="name"
-            required
-            maxLength={160}
-            defaultValue={branch.name}
-          />
-          <button className="button primary" disabled={busy}>
-            Сохранить
-          </button>
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() => setEditing(false)}
-          >
-            Отмена
-          </button>
-        </form>
-      ) : (
-        <>
-          <strong>{branch.name}</strong>
-          {!branch.is_active && <span className="subtle-pill">В архиве</span>}
-          <div className="row-actions">
-            {branch.is_active && (
-              <button className="text-button" onClick={() => setEditing(true)}>
-                Переименовать
-              </button>
-            )}
-            <button
-              className="text-button"
-              disabled={busy}
-              onClick={() =>
-                void run(() =>
-                  api(
-                    `${path}/${branch.is_active ? "archive" : "restore"}`,
-                    {},
-                  ),
-                )
-              }
-            >
-              {branch.is_active ? "В архив" : "Восстановить"}
-            </button>
-          </div>
-        </>
-      )}
-      <ErrorAlert message={error} />
-    </div>
-  );
-}
+import { DirectoryRow } from "./directory-row";
 
 export function BranchSettings() {
   const { root, can, reload: reloadCompany } = useCompany();
@@ -112,10 +34,12 @@ export function BranchSettings() {
       ) : (
         branches.data.items.map((branch) =>
           manage ? (
-            <BranchRow
+            <DirectoryRow
               key={`${branch.id}-${branch.version}`}
-              branch={branch}
+              item={branch}
               path={`${root}/branches/${branch.id}`}
+              label="Название филиала"
+              maxLength={160}
               onSaved={refresh}
             />
           ) : (

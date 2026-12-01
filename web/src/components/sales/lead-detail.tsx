@@ -8,7 +8,10 @@ import { ErrorAlert, LoadingState } from "@/components/ui/feedback";
 import { PageHeading } from "@/components/ui/page-heading";
 import { Admission } from "@/components/integrations/admission";
 import { useCompany } from "@/components/workspace/company-context";
+import { CallActions, PhoneLinks } from "@/components/intake/call-actions";
+import { LeadAssistant } from "@/components/assistant/lead-assistant";
 import { LeadActivity } from "./lead-activity";
+import { LeadScenarioRuns } from "./lead-scenario-runs";
 import { LeadConversations } from "./lead-conversations";
 import { LeadForm } from "./lead-form";
 
@@ -47,6 +50,17 @@ export function LeadDetail() {
       >
         Карточка клиента: {record.client_name} <ArrowRight size={14} />
       </Link>
+      <article className="card sales-section">
+        <h3>Звонок</h3>
+        <PhoneLinks lead={record} />
+        <CallActions
+          root={root}
+          lead={record}
+          detailed
+          onLogged={lead.reload}
+        />
+      </article>
+      <LeadAssistant lead={record} meta={meta.data} onChanged={lead.reload} />
       <LeadForm
         key={record.version}
         root={root}
@@ -62,8 +76,21 @@ export function LeadDetail() {
           onSaved={lead.reload}
         />
       </article>
-      <LeadConversations path={`${root}/leads/${record.id}/conversations`} />
-      <LeadActivity root={root} lead={record} onChanged={lead.reload} />
+      <LeadConversations
+        root={root}
+        path={`${root}/leads/${record.id}/conversations`}
+        onReplied={lead.reload}
+      />
+      <LeadScenarioRuns
+        path={`${root}/leads/${record.id}/scenario-runs`}
+        revision={record.version}
+      />
+      <LeadActivity
+        root={root}
+        lead={record}
+        taskKinds={meta.data.task_kinds}
+        onChanged={lead.reload}
+      />
     </>
   );
 }

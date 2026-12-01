@@ -6,9 +6,11 @@ from django.db.models import Q
 
 from crm.core.errors import ApiError
 from crm.core.phones import phone_digits
-from crm.core.validation import clean_text, identifier
+from crm.core.validation import clean_text, identifier, optional
+from crm.intake.services import Inquiry, clean_phone, default_branch, register
 from crm.sales.models import LeadActivity, PipelineStage
 from crm.sales.selectors import clients_for, find_lead, leads_for
+from crm.sales.sources import active_sources
 
 from .models import Conversation, Source
 from .validation import clean_external_id, clean_source
@@ -20,6 +22,7 @@ def _visible(member, source, external_id):
         Conversation.objects.select_related("lead__client")
         .filter(
             organization_id=member.organization_id,
+            account__isnull=True,
             source=source,
             external_id=external_id,
         )
@@ -66,6 +69,7 @@ def track(context, data):
     title = clean_text(data.get("title"), "Название диалога", 200)
     conversation, created = Conversation.objects.select_for_update().get_or_create(
         organization_id=member.organization_id,
+        account=None,
         source=source,
         external_id=external_id,
         defaults=dict(lead=lead, title=title, created_by=member.user),
@@ -130,3 +134,52 @@ def match_leads(member, raw_phone, limit=10):
     # Открытые обращения выше закрытых.
     ordered = sorted(leads, key=lambda lead: lead.stage.kind != PipelineStage.Kind.OPEN)
     return ordered[:limit]
+
+
+@transaction.atomic
+def create_lead(context, data):
+    """Обращение прямо из чата: заявка через фасад приёма, ответственный —
+    сотрудник, который ведёт переписку; чат сразу отслеживается."""
+    member = context.member
+    source = clean_source(data.get("source"))
+    external_id = clean_external_id(data.get("external_id"))
+    if Conversation.objects.filter(
+        organization_id=member.organization_id,
+        account__isnull=True,
+        source=source,
+        external_id=external_id,
+    ).exists():
+        raise ApiError("Этот чат уже привязан к обращению.", 409)
+    label = Source(source).label
+    raw_phone = data.get("phone") or ""
+    inquiry = Inquiry(
+        phone=clean_phone(raw_phone) if phone_digits(raw_phone) else "",
+        caller_name=clean_text(data.get("caller_name"), "Кто пишет", 240),
+        relationship=optional(data, "relationship", 80, "Кем приходится"),
+        patient_name=optional(data, "patient_name", 240, "Имя пациента"),
+        title=f"Переписка в {label}",
+        profile={
+            "source": label
+            if active_sources(member.organization_id).filter(name=label).exists()
+            else ""
+        },
+    )
+    lead = register(
+        member.user,
+        member.organization_id,
+        inquiry,
+        branch=default_branch(member.organization_id),
+        assignee=member,
+        fallback=member,
+        note=f"Обращение создано из чата {label}",
+        by_staff=True,
+    )
+    return track(
+        context,
+        {
+            "source": source,
+            "external_id": external_id,
+            "lead_id": str(lead.id),
+            "title": data.get("title") or inquiry.caller_name,
+        },
+    )

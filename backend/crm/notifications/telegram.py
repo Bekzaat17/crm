@@ -54,7 +54,7 @@ class BotApiClient:
         return data.get("result")
 
     def send_message(self, chat_id, text):
-        self._call(
+        return self._call(
             "sendMessage",
             {
                 "chat_id": chat_id,
@@ -62,6 +62,18 @@ class BotApiClient:
                 "link_preview_options": {"is_disabled": True},
             },
         )
+
+    def get_me(self):
+        return self._call("getMe", {})
+
+    def set_webhook(self, url, secret_token):
+        return self._call(
+            "setWebhook",
+            {"url": url, "secret_token": secret_token, "allowed_updates": ["message"]},
+        )
+
+    def delete_webhook(self):
+        return self._call("deleteWebhook", {})
 
     def get_updates(self, offset, timeout):
         return self._call(

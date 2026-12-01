@@ -105,6 +105,13 @@ def ext_untrack(request):
     return JsonResponse(tracking.untrack(request.extension, request.payload))
 
 
+@extension_endpoint(["POST"])
+def ext_create_lead(request):
+    return JsonResponse(
+        tracking.create_lead(request.extension, request.payload), status=201
+    )
+
+
 @extension_endpoint(["GET"])
 def ext_match(request):
     leads = tracking.match_leads(request.extension.member, request.GET.get("phone"))

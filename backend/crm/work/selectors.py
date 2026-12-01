@@ -7,6 +7,7 @@ from crm.core.errors import ApiError
 from crm.sales.models import PipelineStage
 from crm.sales.selectors import clients_for, leads_for
 
+from .kinds import policy_for
 from .models import FollowUpTask
 
 
@@ -24,8 +25,10 @@ def find_task(member, task_id, lock=False):
     return task
 
 
-def filtered_tasks(member, status):
+def filtered_tasks(member, status, kind=""):
     queryset = tasks_for(member)
+    if kind:
+        queryset = queryset.filter(kind=policy_for(kind).kind)
     now = timezone.now()
     tomorrow = timezone.make_aware(
         datetime.combine(timezone.localdate() + timedelta(days=1), time.min)

@@ -8,6 +8,10 @@ import { useCompany } from "@/components/workspace/company-context";
 const TABS: { path: string; label: string; perm?: Perm }[] = [
   { path: "", label: "Компания и филиалы" },
   { path: "/pipeline", label: "Этапы воронки", perm: "manage_pipeline" },
+  { path: "/sources", label: "Источники", perm: "manage_pipeline" },
+  { path: "/intake", label: "Приём заявок", perm: "manage_intake" },
+  { path: "/scenarios", label: "Сценарии", perm: "manage_automation" },
+  { path: "/assistant", label: "ИИ-помощник", perm: "manage_ai" },
   { path: "/centers", label: "Центры RehubPro", perm: "manage_centers" },
   { path: "/notifications", label: "Уведомления" },
   { path: "/extension", label: "Расширение браузера" },
@@ -22,7 +26,7 @@ export function SettingsTabs({ children }: { children: React.ReactNode }) {
       <PageHeading
         eyebrow={organization.name}
         title="Настройки"
-        description="Компания, филиалы, воронка, центры и уведомления."
+        description="Компания, воронка, приём заявок, сценарии, ИИ и уведомления."
       />
       <nav className="tabs" aria-label="Разделы настроек">
         {TABS.filter((t) => !t.perm || can(t.perm)).map((tab) => {

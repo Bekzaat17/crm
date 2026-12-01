@@ -1,27 +1,126 @@
 "use client";
+import { useState } from "react";
+import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { useInterval } from "@/lib/use-interval";
+import { useMutation } from "@/lib/use-mutation";
 import { useResource } from "@/lib/use-resource";
 import { ErrorAlert } from "@/components/ui/feedback";
+
+type ChatMessage = {
+  id: string;
+  direction: "in" | "out";
+  author: string;
+  sent_at: string | null;
+  text: string;
+  has_attachment: boolean;
+  delivery: "" | "pending" | "sending" | "retry" | "sent" | "failed";
+};
 
 type Conversation = {
   id: string;
   source_label: string;
   title: string;
+  channel: string;
+  can_reply: boolean;
   message_count: number;
-  messages: {
-    id: string;
-    direction: "in" | "out";
-    author: string;
-    sent_at: string | null;
-    text: string;
-    has_attachment: boolean;
-  }[];
+  messages: ChatMessage[];
   imports: { created_at: string; created: number; note: string; by: string }[];
 };
 
-/** Импортированная переписка: только выбранные и переданные сотрудником фрагменты. */
-export function LeadConversations({ path }: { path: string }) {
-  const { data, error } = useResource<{ items: Conversation[] }>(path);
+const DELIVERY: Record<string, string> = {
+  pending: "Отправляется…",
+  sending: "Отправляется…",
+  retry: "Повтор отправки…",
+  failed: "Не отправлено",
+};
+
+function Message({ message }: { message: ChatMessage }) {
+  return (
+    <div className={`chat-message chat-${message.direction}`}>
+      <span className="small muted">
+        {message.author ||
+          (message.direction === "out" ? "Компания" : "Собеседник")}
+        {message.sent_at && ` · ${formatDateTime(message.sent_at)}`}
+      </span>
+      <p>{message.text || (message.has_attachment ? "Вложение" : "")}</p>
+      {message.has_attachment && message.text && (
+        <span className="small muted">Есть вложение (не передано)</span>
+      )}
+      {DELIVERY[message.delivery] && (
+        <span
+          className={`small ${message.delivery === "failed" ? "danger-text" : "muted"}`}
+        >
+          {DELIVERY[message.delivery]}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ReplyBox({
+  root,
+  conversation,
+  onSent,
+}: {
+  root: string;
+  conversation: Conversation;
+  onSent: () => void;
+}) {
+  const [text, setText] = useState("");
+  const { busy, error, run } = useMutation(onSent);
+  return (
+    <form
+      className="reply-box"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(async () => {
+          await api(`${root}/conversations/${conversation.id}/reply`, { text });
+          setText("");
+        });
+      }}
+    >
+      <ErrorAlert message={error} />
+      <label className="sr-only" htmlFor={`reply-${conversation.id}`}>
+        Ответ клиенту
+      </label>
+      <textarea
+        id={`reply-${conversation.id}`}
+        rows={2}
+        maxLength={4000}
+        required
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={`Ответ в ${conversation.source_label}`}
+      />
+      <button className="button primary" disabled={busy || !text.trim()}>
+        Отправить
+      </button>
+    </form>
+  );
+}
+
+/** Переписка обращения: каналы компании с ответом из CRM и импорт из браузера. */
+export function LeadConversations({
+  root,
+  path,
+  onReplied,
+}: {
+  root: string;
+  path: string;
+  onReplied: () => void;
+}) {
+  const { data, error, reload } = useResource<{ items: Conversation[] }>(path);
+  const sending = data?.items.some((c) =>
+    c.messages.some((m) =>
+      ["pending", "sending", "retry"].includes(m.delivery),
+    ),
+  );
+  // Новые сообщения клиента и статус отправки обновляются сами.
+  useInterval(
+    reload,
+    data?.items.some((c) => c.can_reply) ? (sending ? 3000 : 20000) : null,
+  );
   if (error) return <ErrorAlert message={error} />;
   if (!data?.items.length) return null;
   return (
@@ -34,27 +133,27 @@ export function LeadConversations({ path }: { path: string }) {
             {conversation.message_count} сообщ.
           </summary>
           <p className="card-intro">
-            Передано из браузера: CRM хранит только выбранные фрагменты.
+            {conversation.channel
+              ? `Канал компании «${conversation.channel}»: отвечайте прямо отсюда.`
+              : "Передано из браузера: CRM хранит только выбранные фрагменты, отвечайте в мессенджере."}
             {conversation.imports[0]?.note &&
               ` Последний импорт: ${conversation.imports[0].note}.`}
           </p>
           <div className="chat">
             {conversation.messages.map((m) => (
-              <div key={m.id} className={`chat-message chat-${m.direction}`}>
-                <span className="small muted">
-                  {m.author ||
-                    (m.direction === "out" ? "Компания" : "Собеседник")}
-                  {m.sent_at && ` · ${formatDateTime(m.sent_at)}`}
-                </span>
-                <p>{m.text || (m.has_attachment ? "Вложение" : "")}</p>
-                {m.has_attachment && m.text && (
-                  <span className="small muted">
-                    Есть вложение (не передано)
-                  </span>
-                )}
-              </div>
+              <Message key={m.id} message={m} />
             ))}
           </div>
+          {conversation.can_reply && (
+            <ReplyBox
+              root={root}
+              conversation={conversation}
+              onSent={() => {
+                reload();
+                onReplied();
+              }}
+            />
+          )}
         </details>
       ))}
     </article>

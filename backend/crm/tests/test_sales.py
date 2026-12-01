@@ -13,7 +13,7 @@ from crm.models import (
     User,
 )
 from crm.sales import services
-from crm.sales.pipeline import create_default_stages
+from crm.sales.setup import prepare_company
 
 
 class SalesFixtures(TestCase):
@@ -26,7 +26,7 @@ class SalesFixtures(TestCase):
             user=self.owner, organization=self.org, role="owner"
         )
         self.branch = Branch.objects.create(organization=self.org, name="Основной")
-        create_default_stages(self.org)
+        prepare_company(self.org)
         self.manager = User.objects.create_user(
             email="manager@sales.test", name="Менеджер", password="Sales-River-5748!"
         )
@@ -37,7 +37,7 @@ class SalesFixtures(TestCase):
         self.foreign_branch = Branch.objects.create(
             organization=self.foreign, name="Другой"
         )
-        create_default_stages(self.foreign)
+        prepare_company(self.foreign)
         self.foreign_member = Membership.objects.create(
             user=self.owner, organization=self.foreign, role="owner"
         )
@@ -224,12 +224,12 @@ class SalesTests(SalesFixtures):
         self.assertIn("Отказ", response.json()["activities"][0]["text"])
         self.assertEqual(
             self.post(
-                path, {"stage": self.stage("В работе"), "version": 1}
+                path, {"stage": self.stage("Мотивация"), "version": 1}
             ).status_code,
             409,
         )
         self.assertEqual(
-            self.post(path, {"stage": self.stage("В работе"), "version": 2}).json()[
+            self.post(path, {"stage": self.stage("Мотивация"), "version": 2}).json()[
                 "refusal_reason"
             ],
             "",

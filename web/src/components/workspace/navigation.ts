@@ -2,6 +2,7 @@ import {
   Activity,
   BarChart3,
   CheckSquare,
+  Inbox,
   Layers3,
   LayoutDashboard,
   Settings,
@@ -26,6 +27,13 @@ export const NAVIGATION: NavItem[] = [
     label: "Обзор",
     description: "Сводка по обращениям и задачам компании.",
     icon: LayoutDashboard,
+  },
+  {
+    path: "/inbox",
+    label: "Входящие",
+    description:
+      "Заявки, на которые ещё не ответили. Позвоните и отметьте итог звонка.",
+    icon: Inbox,
   },
   {
     path: "/leads",
@@ -69,7 +77,7 @@ export const NAVIGATION: NavItem[] = [
   {
     path: "/settings",
     label: "Настройки",
-    description: "Компания, филиалы, воронка, центры и уведомления.",
+    description: "Компания, филиалы, воронка, приём заявок и уведомления.",
     icon: Settings,
   },
 ];

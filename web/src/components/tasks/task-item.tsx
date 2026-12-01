@@ -2,19 +2,22 @@
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { fromLocalInput, toLocalInput } from "@/lib/format";
-import type { Task } from "@/lib/types";
+import type { Task, TaskKindInfo } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
 import { ErrorAlert } from "@/components/ui/feedback";
 import { fields } from "@/components/ui/form";
+import { TaskDetailFields } from "./task-detail-fields";
 
 export function TaskItem({
   task,
+  kinds,
   root,
   leadHref,
   onEditing,
   onSaved,
 }: {
   task: Task;
+  kinds: TaskKindInfo[];
   root: string;
   leadHref: string;
   onEditing: (editing: boolean) => void;
@@ -33,6 +36,7 @@ export function TaskItem({
   return (
     <article className={`card task-item ${task.overdue ? "task-overdue" : ""}`}>
       <div className="section-title">
+        <span className="task-kind">{task.kind_label}</span>
         <span className="subtle-pill">
           {task.completed
             ? "Выполнена"
@@ -55,15 +59,7 @@ export function TaskItem({
           void update({ ...data, due_at: fromLocalInput(data.due_at) });
         }}
       >
-        <label>
-          Задача
-          <input
-            name="title"
-            required
-            maxLength={240}
-            defaultValue={task.title}
-          />
-        </label>
+        <TaskDetailFields kinds={kinds} task={task} />
         <label>
           Срок
           <input

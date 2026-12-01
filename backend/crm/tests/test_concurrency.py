@@ -19,7 +19,7 @@ from crm.models import (
     User,
 )
 from crm.organizations.services import accept_invitation
-from crm.sales.pipeline import create_default_stages
+from crm.sales.setup import prepare_company
 
 
 @skipUnless(
@@ -92,7 +92,7 @@ class ConcurrencyTests(TransactionTestCase):
             password="Forest-River-2748!",
         )
         org = Organization.objects.create(name="Центр")
-        create_default_stages(org)
+        prepare_company(org)
         membership = Membership.objects.create(
             user=actor, organization=org, role="owner"
         )
@@ -129,7 +129,7 @@ class ConcurrencyTests(TransactionTestCase):
 
         stages = [
             str(org.pipeline_stages.get(name=name).id)
-            for name in ("В работе", "Консультация")
+            for name in ("Мотивация", "Консультация")
         ]
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(update, stages))
@@ -146,7 +146,7 @@ class ConcurrencyTests(TransactionTestCase):
         org = Organization.objects.create(name="Центр")
         member = Membership.objects.create(user=owner, organization=org, role="owner")
         branch = Branch.objects.create(organization=org, name="Основной")
-        create_default_stages(org)
+        prepare_company(org)
         client = Client.objects.create(
             organization=org, created_by=owner, name="Тестовый клиент"
         )

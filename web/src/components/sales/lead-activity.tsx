@@ -1,19 +1,22 @@
 "use client";
 import { api } from "@/lib/api";
 import { formatDateTime, fromLocalInput } from "@/lib/format";
-import type { LeadRecord } from "@/lib/types";
+import type { LeadRecord, TaskKindInfo } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
 import { ErrorAlert } from "@/components/ui/feedback";
 import { fields } from "@/components/ui/form";
+import { TaskDetailFields } from "@/components/tasks/task-detail-fields";
 
 /** Новая задача, комментарий и история обращения. */
 export function LeadActivity({
   root,
   lead,
+  taskKinds,
   onChanged,
 }: {
   root: string;
   lead: LeadRecord;
+  taskKinds: TaskKindInfo[];
   onChanged: () => void;
 }) {
   const { busy, error, run } = useMutation(onChanged);
@@ -43,25 +46,15 @@ export function LeadActivity({
         <form
           className="auth-form"
           onSubmit={submit("tasks", (data) => ({
-            title: data.title,
+            ...data,
             due_at: fromLocalInput(data.due_at as string),
           }))}
         >
-          <div className="form-grid">
-            <label>
-              Что нужно сделать
-              <input
-                name="title"
-                required
-                maxLength={240}
-                placeholder="Например, перезвонить родственнику"
-              />
-            </label>
-            <label>
-              Срок
-              <input name="due_at" type="datetime-local" required />
-            </label>
-          </div>
+          <TaskDetailFields kinds={taskKinds} />
+          <label>
+            Срок
+            <input name="due_at" type="datetime-local" required />
+          </label>
           <button className="button secondary" disabled={busy}>
             Добавить задачу
           </button>

@@ -18,15 +18,20 @@ def parse_json_object(raw):
     return payload
 
 
-def _read_payload(request):
+def _read_payload(request, multipart):
     if request.method != "POST":
         return {}
+    if multipart:
+        # Загрузка файла: поля формы в payload, файлы — в request.FILES.
+        if request.content_type != "multipart/form-data":
+            raise ApiError("Ожидается загрузка файла.", 415)
+        return request.POST.dict()
     if request.content_type != "application/json":
         raise ApiError("Ожидается JSON-запрос.", 415)
     return parse_json_object(request.body)
 
 
-def endpoint(methods, authenticated=False):
+def endpoint(methods, authenticated=False, multipart=False):
     """Общая проверка метода, сессии и JSON; ошибки операций → JSON-ответ."""
 
     def decorate(view):
@@ -41,7 +46,7 @@ def endpoint(methods, authenticated=False):
             if authenticated and not request.user.is_authenticated:
                 return JsonResponse({"error": "Войдите в аккаунт."}, status=401)
             try:
-                request.payload = _read_payload(request)
+                request.payload = _read_payload(request, multipart)
                 return view(request, *args, **kwargs)
             except ApiError as exc:
                 return JsonResponse({"error": exc.message}, status=exc.status)

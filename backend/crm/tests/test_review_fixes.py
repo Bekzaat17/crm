@@ -168,7 +168,7 @@ class ReviewFixesTests(SalesFixtures):
         stage = PipelineStage.objects.get(organization=self.org, name="Новое")
         self.post(
             self.url(f"stages/{stage.id}/archive"),
-            {"move_to": self.stage("В работе")},
+            {"move_to": self.stage("Мотивация")},
         )
         lead.refresh_from_db()
         self.assertGreater(lead.updated_at, timezone.now() - timedelta(minutes=1))

@@ -30,6 +30,32 @@ function Tiles({ totals }: { totals: Report["totals"] }) {
   );
 }
 
+function Response({ data }: { data: Report["response"] }) {
+  return (
+    <article className="card chart-card">
+      <div className="section-title">
+        <h2>Скорость ответа</h2>
+      </div>
+      <div className="response-stats">
+        <div>
+          <strong>
+            {data.median_minutes === null ? "—" : `${data.median_minutes} мин`}
+          </strong>
+          <span>Обычно до первого звонка</span>
+        </div>
+        <div>
+          <strong>{percent(data.within_target)}</strong>
+          <span>Ответили за {data.target_minutes} минут</span>
+        </div>
+        <div>
+          <strong>{number(data.waiting)}</strong>
+          <span>Ещё ждут ответа</span>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 function Sources({ rows }: { rows: Report["sources"] }) {
   if (!rows.length) return <p className="chart-empty muted">Нет данных.</p>;
   return (
@@ -115,6 +141,7 @@ export function AnalyticsPage() {
       ) : (
         <div className={`analytics ${loading ? "is-refreshing" : ""}`}>
           <Tiles totals={data.totals} />
+          <Response data={data.response} />
           <article className="card chart-card">
             <div className="section-title">
               <h2>Обращения и поступления</h2>

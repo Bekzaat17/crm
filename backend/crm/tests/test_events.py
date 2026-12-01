@@ -54,7 +54,8 @@ class DomainEventTests(SalesFixtures):
         self.assertEqual(event.data["assignee_id"], str(self.member.id))
         self.assertEqual(event.data["stage_kind"], PipelineStage.Kind.OPEN)
         self.assertEqual(
-            list(event.deliveries.values_list("subscriber", flat=True)), [ASSIGNED]
+            sorted(event.deliveries.values_list("subscriber", flat=True)),
+            ["automation.scenarios", ASSIGNED],
         )
         worker.process_all()
         message = self.assigned_messages().get()
@@ -62,7 +63,10 @@ class DomainEventTests(SalesFixtures):
             (message.user, message.channel, message.url),
             (self.manager, "telegram", f"/c/{self.org.id}/leads/{lead.id}"),
         )
-        self.assertEqual(event.deliveries.get().status, EventDelivery.Status.DONE)
+        self.assertEqual(
+            set(event.deliveries.values_list("status", flat=True)),
+            {EventDelivery.Status.DONE},
+        )
         self.assertEqual(worker.process_all(), 0)
         self.assertEqual(self.assigned_messages().count(), 1)
 
@@ -133,7 +137,7 @@ class DomainEventTests(SalesFixtures):
             self.owner,
             self.org.id,
             self.stage("Новое"),
-            {"move_to": self.stage("В работе")},
+            {"move_to": self.stage("Мотивация")},
         )
         moved = events(EventType.LEAD_STAGE_CHANGED)
         self.assertEqual({e.subject_id for e in moved}, {first.id, second.id})

@@ -21,9 +21,9 @@ def summary(request, organization_id):
 @endpoint(["GET"], authenticated=True)
 def tasks(request, organization_id):
     member = get_membership(request.user, organization_id)
-    queryset = filtered_tasks(member, request.GET.get("status", "open")).select_related(
-        "lead__client", "lead__assignee__user"
-    )
+    queryset = filtered_tasks(
+        member, request.GET.get("status", "open"), request.GET.get("kind", "")
+    ).select_related("lead__client", "lead__assignee__user")
     rows, total, more = page(queryset, request.GET.get("page", "1"))
     return JsonResponse(
         {"items": [task_data(task) for task in rows], "total": total, "has_more": more}
@@ -48,7 +48,7 @@ def contacts_due(request, organization_id):
     queryset = (
         open_leads(leads_for(member))
         .filter(next_contact_at__lte=timezone.now())
-        .select_related("client", "assignee__user", "stage")
+        .select_related("client", "assignee__user", "stage", "caller")
         .order_by("next_contact_at", "id")
     )
     rows, total, more = page(queryset, request.GET.get("page", "1"))

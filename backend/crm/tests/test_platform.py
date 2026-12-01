@@ -9,6 +9,8 @@ from django.test import Client, TestCase, override_settings
 
 from crm.models import Invitation, Membership, Organization, PipelineStage, User
 from crm.notifications.dispatch import dispatch_all
+from crm.sales.pipeline import DEFAULT_STAGES
+from crm.sales.sources import DEFAULT_SOURCES
 
 PASSWORD = "Granite-Harbor-6153!"
 
@@ -46,7 +48,15 @@ class PlatformTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         org = Organization.objects.get()
         self.assertEqual(Membership.objects.get(organization=org).role, "owner")
-        self.assertEqual(PipelineStage.objects.filter(organization=org).count(), 6)
+        stages = PipelineStage.objects.filter(organization=org).order_by("position")
+        self.assertEqual(
+            list(stages.values_list("name", flat=True)),
+            [name for name, _, _ in DEFAULT_STAGES],
+        )
+        self.assertEqual(
+            org.lead_sources.filter(is_active=True).count(), len(DEFAULT_SOURCES)
+        )
+        self.assertEqual(org.scenarios.filter(enabled=True).count(), 5)
         self.assertEqual(org.branches.count(), 1)
         listed = self.client.get("/api/platform/companies/").json()["items"]
         self.assertEqual(listed[0]["owner"]["state"], "active")
@@ -92,7 +102,7 @@ class PlatformTests(TestCase):
 
     def test_company_creation_is_atomic(self):
         with patch(
-            "crm.platform_admin.services.create_default_stages",
+            "crm.platform_admin.services.prepare_company",
             side_effect=RuntimeError("test"),
         ):
             with self.assertRaises(RuntimeError):

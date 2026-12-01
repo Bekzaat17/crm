@@ -38,7 +38,7 @@ class PipelineTests(SalesFixtures):
 
     def test_foreign_company_stage_is_rejected(self):
         lead = self.lead()
-        foreign_stage = self.stage("В работе", self.foreign)
+        foreign_stage = self.stage("Мотивация", self.foreign)
         response = self.post(
             self.url(f"leads/{lead.id}"), {"stage": foreign_stage, "version": 1}
         )
@@ -57,11 +57,11 @@ class PipelineTests(SalesFixtures):
         )
         self.assertEqual(wrong.status_code, 400)
         response = self.post(
-            self.stages_url(f"{source}/archive"), {"move_to": self.stage("В работе")}
+            self.stages_url(f"{source}/archive"), {"move_to": self.stage("Мотивация")}
         )
         self.assertEqual(response.json()["moved_leads"], 1)
         lead.refresh_from_db()
-        self.assertEqual((lead.stage.name, lead.version), ("В работе", 2))
+        self.assertEqual((lead.stage.name, lead.version), ("Мотивация", 2))
         self.assertTrue(
             LeadActivity.objects.filter(
                 lead=lead, text__contains="архивирован"

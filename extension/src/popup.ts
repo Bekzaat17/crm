@@ -72,6 +72,8 @@ function renderStatus(current: ChatStatus) {
 async function suggestLeads(fragment: ReadResult) {
   if (!client) return;
   const phone = chatPhone(fragment);
+  $<HTMLInputElement>("create-name").value = fragment.conversation.title;
+  $<HTMLInputElement>("create-phone").value = phone ? `+${phone}` : "";
   if (phone) {
     const { items } = await client.match(phone);
     if (items.length) {
@@ -179,6 +181,28 @@ $("track").addEventListener("change", async () => {
     status("Чат отслеживается. Сообщения передаются в CRM.");
   } catch (error) {
     $<HTMLInputElement>("track").checked = false;
+    status(message(error), true);
+  }
+});
+
+$("create-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!client || !read) return;
+  try {
+    const current = await client.createLead(
+      chatRef(read),
+      read.conversation.title,
+      {
+        caller_name: $<HTMLInputElement>("create-name").value,
+        relationship: $<HTMLSelectElement>("create-relationship").value,
+        phone: $<HTMLInputElement>("create-phone").value,
+      },
+    );
+    renderStatus(current);
+    await chrome.runtime.sendMessage({ type: "rehub:status-changed" });
+    if (tabId) await chrome.tabs.sendMessage(tabId, { type: "rehub:resync" });
+    status("Обращение создано, чат отслеживается.");
+  } catch (error) {
     status(message(error), true);
   }
 });

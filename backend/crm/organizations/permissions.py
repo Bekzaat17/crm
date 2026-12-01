@@ -22,6 +22,9 @@ class Perm(str, Enum):
     MANAGE_BRANCHES = "manage_branches"
     MANAGE_PIPELINE = "manage_pipeline"
     MANAGE_CENTERS = "manage_centers"
+    MANAGE_INTAKE = "manage_intake"
+    MANAGE_AI = "manage_ai"
+    MANAGE_AUTOMATION = "manage_automation"
     VIEW_AUDIT = "view_audit"
     VIEW_ALL_LEADS = "view_all_leads"
     ASSIGN_LEADS = "assign_leads"
@@ -35,6 +38,9 @@ DENIED = {
     Perm.MANAGE_BRANCHES: "Управлять филиалами может владелец или администратор.",
     Perm.MANAGE_PIPELINE: "Настраивать воронку может владелец или администратор.",
     Perm.MANAGE_CENTERS: "Управлять центрами может владелец или администратор.",
+    Perm.MANAGE_AI: "Настраивать ИИ-помощника может владелец или администратор.",
+    Perm.MANAGE_AUTOMATION: "Настраивать сценарии может владелец или администратор.",
+    Perm.MANAGE_INTAKE: ("Настраивать приём заявок может владелец или администратор."),
     Perm.VIEW_AUDIT: "Историю действий видят владелец и администратор.",
     Perm.VIEW_ALL_LEADS: "Недостаточно прав для просмотра обращений компании.",
     Perm.ASSIGN_LEADS: "Менеджер не может переназначать обращения.",

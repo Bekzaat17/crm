@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "RehubPro CRM: передача переписки",
-  "version": "0.3.0",
-  "description": "Передаёт отмеченные чаты WhatsApp Web, Telegram Web и Instagram в обращения RehubPro CRM.",
+  "version": "0.4.0",
+  "description": "Передаёт отмеченные чаты WhatsApp Web, Telegram Web и Instagram в обращения RehubPro CRM и создаёт обращения из чата.",
   "permissions": ["storage", "identity"],
   "host_permissions": [
     "https://web.whatsapp.com/*",
