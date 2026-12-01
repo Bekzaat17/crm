@@ -10,6 +10,7 @@ from crm.organizations.context import get_membership
 from crm.organizations.models import Branch, Membership
 from crm.organizations.permissions import Perm, can
 
+from . import events
 from .lead_changes import ChangeContext, apply_changes
 from .models import Client, Lead, LeadActivity, LeadStageChange, RelatedContact
 from .pipeline import initial_stage
@@ -148,6 +149,7 @@ def create_lead(actor, company_id, data):
         lead=lead, actor=actor, kind="created", text="Обращение создано"
     )
     LeadStageChange.objects.create(lead=lead, to_stage=lead.stage, actor=actor)
+    events.lead_created(lead, actor)
     return lead
 
 
@@ -159,6 +161,7 @@ def update_lead(actor, company_id, lead_id, data):
     lead = find_lead(member, lead_id, lock=True)
     require_version(lead, data, "Обращение изменилось. Откройте его заново.")
     previous_stage_id = lead.stage_id
+    previous_assignee_id = lead.assignee_id
     changes = apply_changes(
         lead, data, ChangeContext(member, company_id, company_assignee)
     )
@@ -175,6 +178,12 @@ def update_lead(actor, company_id, lead_id, data):
         LeadActivity.objects.create(
             lead=lead, actor=actor, kind="changed", text="; ".join(changes)
         )
+    events.lead_changed(
+        lead,
+        actor,
+        previous_stage_id=previous_stage_id,
+        previous_assignee_id=previous_assignee_id,
+    )
     return lead
 
 

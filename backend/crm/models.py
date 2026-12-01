@@ -8,6 +8,7 @@ from crm.conversations.models import (
     Message,
 )
 from crm.core.models import RateLimitBucket
+from crm.events.models import DomainEvent, EventDelivery
 from crm.integrations.models import AdmissionTransfer, DeliveryAttempt, RehubCenter
 from crm.notifications.models import (
     NotificationPreference,
@@ -37,6 +38,8 @@ from crm.work.models import FollowUpTask
 
 __all__ = [
     "Conversation",
+    "DomainEvent",
+    "EventDelivery",
     "ExtensionToken",
     "ImportBatch",
     "Message",

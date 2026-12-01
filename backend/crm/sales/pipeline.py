@@ -19,6 +19,7 @@ from crm.organizations import audit
 from crm.organizations.context import get_membership
 from crm.organizations.permissions import Perm
 
+from . import events
 from .models import Lead, LeadActivity, LeadStageChange, PipelineStage
 
 Kind = PipelineStage.Kind
@@ -200,6 +201,9 @@ def archive_stage(actor, company_id, stage_id, data):
         LeadStageChange.objects.bulk_create(
             LeadStageChange(lead_id=pk, from_stage=stage, to_stage=target, actor=actor)
             for pk in moved
+        )
+        events.leads_moved(
+            moved, actor, from_stage=stage, to_stage=target, reason="stage_archived"
         )
     stage.is_active = False
     stage.version += 1

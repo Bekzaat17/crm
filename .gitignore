@@ -24,3 +24,6 @@ coverage/
 *.tsbuildinfo
 .local/
 .run/
+
+# Архив расширения собирается командой npm run package в extension
+web/public/downloads/

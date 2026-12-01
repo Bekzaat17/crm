@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p . && node scripts/copy-static.mjs",
+    "package": "npm run build && node scripts/package.mjs",
     "typecheck": "tsc -p . --noEmit"
   },
   "devDependencies": {

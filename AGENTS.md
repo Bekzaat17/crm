@@ -11,12 +11,13 @@
 - `backend/crm/organizations` — компании, членства, филиалы, приглашения, аудит, права ролей (`permissions.py`) и контекст компании (`context.get_membership`).
 - `backend/crm/sales`, `work`, `integrations` — клиенты, обращения и этапы воронки, задачи и сводка, передача в RehubPro.
 - `backend/crm/analytics` — отчёт за период: обращения, поступления, отказы, источники и менеджеры; область данных задаёт стратегия роли, переходы этапов хранит `LeadStageChange`.
+- `backend/crm/events` — доменные события (Observer + outbox): `bus.publish` в транзакции сервиса, подписчики через `registry.subscriber`, обработка в `run_worker`.
 - `backend/crm/notifications` — очередь сообщений, каналы (почта, Telegram, Web Push), напоминания.
 - `backend/crm/conversations` — ключи расширения и импорт переписки (API `/api/ext/`, только Bearer-ключ).
 - `extension` — расширение Chrome MV3 (TypeScript, адаптеры WhatsApp Web, Telegram Web, Instagram).
 - `backend/crm/models.py` — только реестр моделей доменных пакетов (одно Django-приложение `crm`, миграции общие).
 - `web/src` — Next.js App Router и TypeScript.
-- `docs/PLAN.md` — последовательность работ и модель предметной области.
+- `docs/PLAN.md` — последовательность работ и модель предметной области; `docs/ROADMAP.md` — развитие CRM под реабилитационный центр.
 
 ## Правила
 
