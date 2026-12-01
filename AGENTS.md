@@ -15,7 +15,7 @@
 - `backend/crm/automation` — сценарии: рецепты (Strategy) возвращают план, действия (Command) выполняет `engine`; запуск по событиям и в `run_worker`, однократность — `ScenarioRun`.
 - `backend/crm/channels` — мессенджеры компании (Telegram-бот, WhatsApp Cloud API): наборы провайдеров (Abstract Factory), вебхук `/api/channels/<id>/webhook`, ответ через очередь; переписка — в `conversations`.
 - `backend/crm/aftercare` — сопровождение после выписки: план контактов как задачи (`plans`), итоги (Strategy `outcomes`), повторное поступление через `sales.services.open_lead`.
-- `backend/crm/analytics` — отчёт за период: обращения, поступления, отказы, источники и менеджеры; область данных задаёт стратегия роли, переходы этапов хранит `LeadStageChange`.
+- `backend/crm/analytics` — отчёт за период: секции (`sections`, Strategy) собирает `report.Report` (Composite) из общего `context`; воронка, источники, реклама, зависимости, скорость, сопровождение, менеджеры; область данных задаёт стратегия роли, переходы этапов хранит `LeadStageChange`.
 - `backend/crm/events` — доменные события (Observer + outbox): `bus.publish` в транзакции сервиса, подписчики через `registry.subscriber`, обработка в `run_worker`.
 - `backend/crm/notifications` — очередь сообщений, каналы (почта, Telegram, Web Push), напоминания.
 - `backend/crm/conversations` — ключи расширения и импорт переписки (API `/api/ext/`, только Bearer-ключ).

@@ -59,7 +59,14 @@ class AnalyticsTests(SalesFixtures):
         )
         sources = {row["name"]: row for row in data["sources"]}
         self.assertEqual(
-            sources["Instagram"], {"name": "Instagram", "created": 2, "admitted": 1}
+            sources["Instagram"],
+            {
+                "name": "Instagram",
+                "created": 2,
+                "admitted": 1,
+                "refused": 1,
+                "conversion": 0.5,
+            },
         )
         self.assertEqual(sources["Не указан"]["created"], 1)
         self.assertEqual(data["refusal_reasons"], [{"reason": "Дорого", "count": 1}])

@@ -4,7 +4,7 @@ from crm.core.http import endpoint
 from crm.organizations.context import get_membership
 
 from .period import parse_period
-from .selectors import Report
+from .report import Report
 
 
 @endpoint(["GET"], authenticated=True)

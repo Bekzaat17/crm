@@ -1204,7 +1204,7 @@ h3:has(> .subtle-pill) {
 }
 .response-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: 14px;
 }
 .response-stats div {
@@ -1223,7 +1223,7 @@ h3:has(> .subtle-pill) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .response-stats {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -1356,4 +1356,12 @@ h3:has(> .subtle-pill) {
 .aftercare-row {
   display: grid !important;
   gap: 4px;
+}
+
+/* Воронка: значение «число · доля» шире обычного столбца. */
+.bar-list.funnel li {
+  grid-template-columns: minmax(80px, 30%) minmax(0, 1fr) auto;
+}
+.bar-list.funnel .bar-value {
+  white-space: nowrap;
 }
