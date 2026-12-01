@@ -84,7 +84,13 @@ def _caller(client, inquiry):
     """Звонящий родственник: прежний контакт карточки с тем же номером или новый."""
     if inquiry.by_patient:
         return None
-    existing = client.contacts.filter(phone_digits=inquiry.digits).first()
+    # Без номера сопоставлять не с чем: пустой номер совпал бы с любым
+    # контактом без телефона.
+    existing = (
+        client.contacts.filter(phone_digits=inquiry.digits).first()
+        if inquiry.digits
+        else None
+    )
     if existing:
         return existing
     contact = RelatedContact.objects.create(

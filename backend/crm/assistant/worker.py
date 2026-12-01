@@ -8,14 +8,13 @@
 
 import base64
 import logging
-from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
-from crm.core import outbox
 from crm.core.crypto import decrypt
 from crm.core.errors import ApiError
+from crm.core.outbox import Queue
 from crm.sales.models import LeadActivity
 
 from .factory import ProviderKit
@@ -26,61 +25,31 @@ from .tasks import TASKS, Outcome
 
 logger = logging.getLogger(__name__)
 
-MAX_ATTEMPTS = 3
-LEASE_SECONDS = 900
 Status = AssistantRun.Status
 
 
-def _close(job, status, error=""):
-    job.status = status
-    job.last_error = error
-    job.audio = ""  # запись звонка не храним после обработки
-    job.finished_at = timezone.now()
-    outbox.release(job)
-    job.save()
+class AssistantQueue(Queue):
+    model = AssistantRun
+    max_attempts = 3
+    lease_seconds = 900
+
+    def on_close(self, job, status):
+        job.audio = ""  # запись звонка не храним после обработки
+        job.finished_at = timezone.now()
 
 
-@transaction.atomic
-def claim_next():
-    now = timezone.now()
-    while True:
-        job = outbox.lock_next(AssistantRun.objects, now)
-        if job is None:
-            return None
-        if job.attempts < MAX_ATTEMPTS:
-            break
-        _close(job, Status.FAILED, "attempts_exhausted")
-    outbox.take_lease(job, LEASE_SECONDS, now)
-    job.attempts += 1
-    job.save()
-    return job
-
-
-@transaction.atomic
-def _fail(job, error, retryable):
-    current = outbox.current_lease(AssistantRun.objects, job)
-    if current is None:
-        return
-    if not retryable or current.attempts >= MAX_ATTEMPTS:
-        _close(current, Status.FAILED, error)
-        return
-    current.status = Status.RETRY
-    current.last_error = error
-    outbox.release(current)
-    delay = outbox.backoff_seconds(current.attempts)
-    current.next_attempt_at = timezone.now() + timedelta(seconds=delay)
-    current.save()
+queue = AssistantQueue()
 
 
 @transaction.atomic
 def _complete(job, outcome: Outcome, kit: ProviderKit):
-    current = outbox.current_lease(AssistantRun.objects, job)
+    current = queue.current(job)
     if current is None:
         return
     current.result = outcome.result
     current.provider = kit.name
     current.model = outcome.model
-    _close(current, Status.DONE)
+    queue.close(current, Status.DONE)
     if outcome.transcript:
         LeadActivity.objects.create(
             lead_id=current.lead_id,
@@ -98,7 +67,7 @@ def _complete(job, outcome: Outcome, kit: ProviderKit):
 
 
 def process_one(kit: ProviderKit | None = None) -> bool:
-    job = claim_next()
+    job = queue.claim()
     if job is None:
         return False
     available = Availability(kit or configured_kit(), settings_for(job.organization_id))
@@ -107,13 +76,13 @@ def process_one(kit: ProviderKit | None = None) -> bool:
         audio = base64.b64decode(decrypt(job.audio)) if job.audio else b""
         outcome = TASKS[job.kind].run(job, available.kit, audio)
     except ApiError:
-        _fail(job, "unavailable", retryable=False)
+        queue.fail(job, "unavailable", retryable=False)
     except ProviderError as exc:
-        _fail(job, exc.code, exc.retryable)
+        queue.fail(job, exc.code, exc.retryable)
     except Exception as exc:  # сбой провайдера не должен останавливать исполнитель
         error = type(exc).__name__[:120]
         logger.warning("Разбор ИИ %s не выполнен: %s", job.pk, error)
-        _fail(job, error, retryable=True)
+        queue.fail(job, error, retryable=True)
     else:
         _complete(job, outcome, available.kit)
     return True

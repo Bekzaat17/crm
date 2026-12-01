@@ -179,6 +179,31 @@ class InquiryTests(IntakeFixtures):
         self.assertEqual(again.client_id, mother.client_id)
         self.assertEqual(again.caller_id, mother.caller_id)
 
+    def test_caller_without_phone_is_not_matched_to_other_contacts(self):
+        mother = self.inquiry(relationship="Мать")
+        brother = services.register(
+            self.owner,
+            self.org.id,
+            services.Inquiry(phone="", caller_name="Брат", relationship="Брат"),
+            branch=self.branch,
+            fallback=self.owner_member,
+            client=mother.client,
+            note="Тест",
+            by_staff=True,
+        )
+        self.assertNotEqual(brother.caller_id, mother.caller_id)
+        no_phone = services.register(
+            self.owner,
+            self.org.id,
+            services.Inquiry(phone="", caller_name="Сестра", relationship="Сестра"),
+            branch=self.branch,
+            fallback=self.owner_member,
+            client=mother.client,
+            note="Тест",
+            by_staff=True,
+        )
+        self.assertNotEqual(no_phone.caller_id, brother.caller_id)
+
     def test_phone_must_be_complete(self):
         with self.assertRaisesMessage(ApiError, "полностью"):
             self.inquiry(phone="123")

@@ -2,75 +2,69 @@
 
 Провайдер вызывается вне транзакции, результат пишется под действующей
 арендой. Отключённый канал и окончательные ошибки (бот заблокирован,
-неверный ключ) завершают отправку без повторов.
+неверный ключ) завершают отправку без повторов. Если ответ так и не ушёл,
+клиент снова отмечается как ждущий ответа и возвращается во «Входящие».
 """
-
-from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
-from crm.core import outbox
+from crm.conversations.models import Message
+from crm.core.outbox import Queue
+from crm.sales.models import Lead
 
 from .models import ChannelDelivery
 from .providers import DeliveryError, kit_for
 
-MAX_ATTEMPTS = 6
-LEASE_SECONDS = 120
 Status = ChannelDelivery.Status
 
 
+class DeliveryQueue(Queue):
+    model = ChannelDelivery
+    max_attempts = 6
+    lease_seconds = 120
+
+    def on_close(self, job, status):
+        if status == Status.SENT:
+            job.sent_at = timezone.now()
+        elif status == Status.FAILED:
+            _still_waiting(job.message)
+
+
+queue = DeliveryQueue()
+
+
+def _still_waiting(message):
+    """Ответ не доставлен: клиент ждёт с момента своего последнего сообщения."""
+    conversation = message.conversation
+    last_inbound = (
+        conversation.messages.filter(direction=Message.Direction.INCOMING)
+        .order_by("-sent_at")
+        .values_list("sent_at", flat=True)
+        .first()
+    )
+    lead = Lead.objects.select_for_update().get(pk=conversation.lead_id)
+    lead.message_received(last_inbound or message.sent_at)
+    lead.save(update_fields=["awaiting_reply_since", "updated_at"])
+
+
 @transaction.atomic
-def claim_next():
-    now = timezone.now()
-    while True:
-        job = outbox.lock_next(ChannelDelivery.objects, now)
-        if job is None:
-            return None
-        if job.attempts < MAX_ATTEMPTS:
-            break
-        _close(job, Status.FAILED, "attempts_exhausted")
-    outbox.take_lease(job, LEASE_SECONDS, now)
-    job.attempts += 1
-    job.save()
-    return job
-
-
-def _close(job, status, error=""):
-    job.status = status
-    job.last_error = error
-    outbox.release(job)
-    job.save()
-
-
-@transaction.atomic
-def _finish(job, status, error="", external_id="", retry_after=0):
-    current = outbox.current_lease(ChannelDelivery.objects, job)
+def _sent(job, external_id):
+    current = queue.current(job)
     if current is None:
         return
-    if status == Status.RETRY and current.attempts >= MAX_ATTEMPTS:
-        status = Status.FAILED
-    if status == Status.SENT:
-        current.sent_at = timezone.now()
-        current.message.external_id = external_id[:200]
-        current.message.save(update_fields=["external_id"])
-    if status == Status.RETRY:
-        current.status, current.last_error = status, error
-        outbox.release(current)
-        delay = outbox.backoff_seconds(current.attempts, retry_after)
-        current.next_attempt_at = timezone.now() + timedelta(seconds=delay)
-        current.save()
-        return
-    _close(current, status, error)
+    current.message.external_id = external_id[:200]
+    current.message.save(update_fields=["external_id"])
+    queue.close(current, Status.SENT)
 
 
 def deliver_one(transport=None) -> bool:
-    job = claim_next()
+    job = queue.claim()
     if job is None:
         return False
     account = job.account
     if not account.is_active:
-        _finish(job, Status.FAILED, "channel_disabled")
+        queue.fail(job, "channel_disabled", retryable=False)
         return True
     message = job.message
     try:
@@ -78,10 +72,9 @@ def deliver_one(transport=None) -> bool:
             message.conversation.external_id, message.text
         )
     except DeliveryError as exc:
-        status = Status.RETRY if exc.retryable else Status.FAILED
-        _finish(job, status, exc.code, retry_after=exc.retry_after)
+        queue.fail(job, exc.code, exc.retryable, exc.retry_after)
     else:
-        _finish(job, Status.SENT, external_id=external_id)
+        _sent(job, external_id)
     return True
 
 

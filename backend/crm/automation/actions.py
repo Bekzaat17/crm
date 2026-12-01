@@ -10,13 +10,11 @@ from datetime import datetime
 from enum import Enum
 from typing import Protocol
 
-from crm.notifications.services import enabled_channels, enqueue
+from crm.notifications.services import OPEN_CRM, notify
 from crm.organizations.models import Membership
 from crm.organizations.permissions import Perm, can
 from crm.sales.models import Lead
 from crm.work.services import create_system_task
-
-SUBJECT = "RehubPro CRM"
 
 
 class Action(Protocol):
@@ -59,17 +57,14 @@ class Notify:
     text: str
 
     def apply(self, lead, note, run_id):
-        sent = 0
-        for member in self.audience.members(lead):
-            for channel in enabled_channels(member.user):
-                enqueue(
-                    channel=channel,
-                    kind="scenario",
-                    dedup_key=f"scenario:{run_id}:{member.user_id}:{channel}",
-                    subject=SUBJECT,
-                    body=f"{self.text} Откройте CRM, чтобы посмотреть подробности.",
-                    url=f"/c/{lead.organization_id}/leads/{lead.id}",
-                    user=member.user,
-                )
-                sent += 1
+        sent = sum(
+            notify(
+                member.user,
+                kind="scenario",
+                dedup_key=f"scenario:{run_id}:{member.user_id}",
+                text=f"{self.text} {OPEN_CRM}",
+                url=f"/c/{lead.organization_id}/leads/{lead.id}",
+            )
+            for member in self.audience.members(lead)
+        )
         return f"Отправлено уведомлений: {sent}"

@@ -24,6 +24,11 @@ def _with_details(queryset):
     ).prefetch_related("checkins")
 
 
+def _detail(case_id, status=200):
+    case = _with_details(AftercareCase.objects.filter(pk=case_id)).get()
+    return JsonResponse({"case": case_data(case, detail=True)}, status=status)
+
+
 @endpoint(["GET"], authenticated=True)
 def aftercare(request, organization_id):
     member = get_membership(request.user, organization_id)
@@ -49,8 +54,11 @@ def aftercare(request, organization_id):
             "items": [case_data(c) for c in rows],
             "total": total,
             "has_more": more,
-            "counts": {s.value: counts.get(s.value, 0) for s in Status},
-            "referrals": referrals.count(),
+            # Счётчики для плиток страницы — в том же ответе, без второго запроса.
+            "counts": {
+                **{s.value: counts.get(s.value, 0) for s in Status},
+                "referrals": referrals.count(),
+            },
         }
     )
 
@@ -66,8 +74,7 @@ def lead_aftercare(request, organization_id, lead_id):
 @endpoint(["POST"], authenticated=True)
 def discharge(request, organization_id, lead_id):
     case = services.discharge(request.user, organization_id, lead_id, request.payload)
-    case = _with_details(AftercareCase.objects.filter(pk=case.pk)).get()
-    return JsonResponse({"case": case_data(case, detail=True)}, status=201)
+    return _detail(case.pk, status=201)
 
 
 @endpoint(["POST"], authenticated=True)
@@ -75,15 +82,13 @@ def checkin(request, organization_id, checkin_id):
     done = services.record_checkin(
         request.user, organization_id, checkin_id, request.payload
     )
-    case = _with_details(AftercareCase.objects.filter(pk=done.case_id)).get()
-    return JsonResponse({"case": case_data(case, detail=True)})
+    return _detail(done.case_id)
 
 
 @endpoint(["POST"], authenticated=True)
 def close(request, organization_id, case_id):
     case = services.close_case(request.user, organization_id, case_id, request.payload)
-    case = _with_details(AftercareCase.objects.filter(pk=case.pk)).get()
-    return JsonResponse({"case": case_data(case, detail=True)})
+    return _detail(case.pk)
 
 
 @endpoint(["GET"], authenticated=True)

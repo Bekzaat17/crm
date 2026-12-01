@@ -7,12 +7,11 @@
 """
 
 import logging
-from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
-from crm.core import outbox
+from crm.core.outbox import Queue
 
 from .models import EventDelivery
 from .registry import Registry, registry
@@ -20,66 +19,37 @@ from .registry import Registry, registry
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 8
-LEASE_SECONDS = 120
 Status = EventDelivery.Status
 
 
-def _close(job, status, error=""):
-    job.status = status
-    job.last_error = error
-    outbox.release(job)
-    if status == Status.DONE:
-        job.done_at = timezone.now()
-    job.save()
+class EventQueue(Queue):
+    model = EventDelivery
+    max_attempts = MAX_ATTEMPTS
+    lease_seconds = 120
+
+    def on_close(self, job, status):
+        if status == Status.DONE:
+            job.done_at = timezone.now()
 
 
-@transaction.atomic
-def claim_next():
-    now = timezone.now()
-    while True:
-        job = outbox.lock_next(EventDelivery.objects, now)
-        if job is None:
-            return None
-        if job.attempts < MAX_ATTEMPTS:
-            break
-        _close(job, Status.FAILED, "attempts_exhausted")
-    outbox.take_lease(job, LEASE_SECONDS, now)
-    job.attempts += 1
-    job.save()
-    return job
-
-
-@transaction.atomic
-def _retry_later(job, error):
-    current = outbox.current_lease(EventDelivery.objects, job)
-    if current is None:
-        return
-    if current.attempts >= MAX_ATTEMPTS:
-        _close(current, Status.FAILED, error)
-        return
-    current.status = Status.RETRY
-    current.last_error = error
-    outbox.release(current)
-    delay = outbox.backoff_seconds(current.attempts)
-    current.next_attempt_at = timezone.now() + timedelta(seconds=delay)
-    current.save()
+queue = EventQueue()
 
 
 def _handle(job, subscriptions: Registry):
     subscription = subscriptions.get(job.subscriber)
     with transaction.atomic():
-        current = outbox.current_lease(EventDelivery.objects, job)
+        current = queue.current(job)
         if current is None:
             return  # аренду забрал другой исполнитель
         if subscription is None:
-            _close(current, Status.FAILED, "unknown_subscriber")
+            queue.close(current, Status.FAILED, "unknown_subscriber")
             return
         subscription.handler(current.event)
-        _close(current, Status.DONE)
+        queue.close(current, Status.DONE)
 
 
 def process_one(subscriptions: Registry = registry) -> bool:
-    job = claim_next()
+    job = queue.claim()
     if job is None:
         return False
     try:
@@ -92,7 +62,7 @@ def process_one(subscriptions: Registry = registry) -> bool:
             job.subscriber,
             error,
         )
-        _retry_later(job, error)
+        queue.fail(job, error, retryable=True)
     return True
 
 

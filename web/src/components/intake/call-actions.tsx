@@ -6,8 +6,12 @@ import { fromLocalInput } from "@/lib/format";
 import type { CallOutcome, LeadRecord } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
 import { ErrorAlert } from "@/components/ui/feedback";
+import {
+  OutcomeButtons,
+  type OutcomeOption,
+} from "@/components/ui/outcome-buttons";
 
-const OUTCOMES: { value: CallOutcome; label: string; primary?: boolean }[] = [
+const OUTCOMES: OutcomeOption<CallOutcome>[] = [
   { value: "reached", label: "Дозвонились", primary: true },
   { value: "no_answer", label: "Не ответили" },
   { value: "busy", label: "Занято" },
@@ -92,19 +96,12 @@ export function CallActions({
           </label>
         </div>
       )}
-      <div className="outcome-buttons" role="group" aria-label="Итог звонка">
-        {OUTCOMES.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            className={`button ${o.primary ? "primary" : "secondary"}`}
-            disabled={busy}
-            onClick={() => void log(o.value)}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <OutcomeButtons
+        label="Итог звонка"
+        options={OUTCOMES}
+        disabled={busy}
+        onPick={(outcome) => void log(outcome)}
+      />
     </div>
   );
 }

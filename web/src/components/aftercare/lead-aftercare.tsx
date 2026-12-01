@@ -13,15 +13,22 @@ import type {
 import { useMutation } from "@/lib/use-mutation";
 import { useResource } from "@/lib/use-resource";
 import { ErrorAlert } from "@/components/ui/feedback";
+import {
+  OutcomeButtons,
+  type OutcomeOption,
+} from "@/components/ui/outcome-buttons";
 import { useCompany } from "@/components/workspace/company-context";
 
-const OUTCOMES: { value: CheckinOutcome; label: string; primary?: boolean }[] =
-  [
-    { value: "stable", label: "Стабилен", primary: true },
-    { value: "struggling", label: "Трудности" },
-    { value: "no_contact", label: "Не дозвонились" },
-    { value: "relapse", label: "Срыв" },
-  ];
+const OUTCOMES: OutcomeOption<CheckinOutcome>[] = [
+  { value: "stable", label: "Стабилен", primary: true },
+  { value: "struggling", label: "Трудности" },
+  { value: "no_contact", label: "Не дозвонились" },
+  {
+    value: "relapse",
+    label: "Срыв",
+    confirm: "Отметить срыв? CRM откроет обращение «Повторное поступление».",
+  },
+];
 
 type Response = { case: AftercareCase | null };
 
@@ -103,30 +110,16 @@ function Checkin({
         placeholder="Как дела у выпускника"
         aria-label={`Комментарий: ${checkin.label}`}
       />
-      <div className="outcome-buttons" role="group" aria-label="Итог контакта">
-        {OUTCOMES.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            className={`button ${o.primary ? "primary" : "secondary"}`}
-            disabled={busy}
-            onClick={() =>
-              (o.value !== "relapse" ||
-                window.confirm(
-                  "Отметить срыв? CRM откроет обращение «Повторное поступление».",
-                )) &&
-              void run(() =>
-                api(`${root}/aftercare/checkins/${checkin.id}`, {
-                  outcome: o.value,
-                  note,
-                }),
-              )
-            }
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <OutcomeButtons
+        label="Итог контакта"
+        options={OUTCOMES}
+        disabled={busy}
+        onPick={(outcome) =>
+          void run(() =>
+            api(`${root}/aftercare/checkins/${checkin.id}`, { outcome, note }),
+          )
+        }
+      />
     </li>
   );
 }

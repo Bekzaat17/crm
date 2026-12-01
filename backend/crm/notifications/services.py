@@ -40,6 +40,31 @@ def enqueue(*, channel, kind, dedup_key, subject, body, url="", user=None, addre
     return message
 
 
+SUBJECT = "RehubPro CRM"
+OPEN_CRM = "Откройте CRM, чтобы посмотреть подробности."
+
+
+def notify(user, *, kind, dedup_key, text, url):
+    """Нейтральное уведомление по всем включённым каналам пользователя.
+
+    Текст без данных клиента: подробности сотрудник видит в CRM по ссылке.
+    dedup_key — основа ключа: повтор с тем же ключом не дублирует сообщение.
+    Возвращает число поставленных в очередь сообщений.
+    """
+    channels = enabled_channels(user)
+    for channel in channels:
+        enqueue(
+            channel=channel,
+            kind=kind,
+            dedup_key=f"{dedup_key}:{channel}",
+            subject=SUBJECT,
+            body=text,
+            url=url,
+            user=user,
+        )
+    return len(channels)
+
+
 def telegram_configured():
     return bool(settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_BOT_USERNAME)
 

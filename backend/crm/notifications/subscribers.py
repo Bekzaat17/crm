@@ -10,10 +10,9 @@ from crm.events.types import EventType
 from crm.organizations.models import Membership
 from crm.sales.models import Lead
 
-from .reminders import SUBJECT
-from .services import enabled_channels, enqueue
+from .services import OPEN_CRM, notify
 
-ASSIGNED_TEXT = "Вам назначено обращение. Откройте CRM, чтобы посмотреть подробности."
+ASSIGNED_TEXT = f"Вам назначено обращение. {OPEN_CRM}"
 
 
 @subscriber(
@@ -37,16 +36,13 @@ def notify_new_assignee(event):
         pk=event.subject_id, organization_id=event.organization_id, assignee=member
     ).exists():
         return
-    for channel in enabled_channels(member.user):
-        enqueue(
-            channel=channel,
-            kind="lead.assigned",
-            dedup_key=f"event:{event.id}:{channel}",
-            subject=SUBJECT,
-            body=ASSIGNED_TEXT,
-            url=f"/c/{event.organization_id}/leads/{event.subject_id}",
-            user=member.user,
-        )
+    notify(
+        member.user,
+        kind="lead.assigned",
+        dedup_key=f"event:{event.id}",
+        text=ASSIGNED_TEXT,
+        url=f"/c/{event.organization_id}/leads/{event.subject_id}",
+    )
 
 
 @subscriber("notifications.message_received", EventType.MESSAGE_RECEIVED)
@@ -64,13 +60,10 @@ def notify_about_message(event):
     if user.pk == event.actor_id:
         return
     source = Source(event.data["source"]).label
-    for channel in enabled_channels(user):
-        enqueue(
-            channel=channel,
-            kind="message.received",
-            dedup_key=f"event:{event.id}:{channel}",
-            subject=SUBJECT,
-            body=f"Клиент написал в {source}. Откройте CRM, чтобы ответить.",
-            url=f"/c/{event.organization_id}/leads/{event.subject_id}",
-            user=user,
-        )
+    notify(
+        user,
+        kind="message.received",
+        dedup_key=f"event:{event.id}",
+        text=f"Клиент написал в {source}. Откройте CRM, чтобы ответить.",
+        url=f"/c/{event.organization_id}/leads/{event.subject_id}",
+    )

@@ -150,6 +150,18 @@ class CheckinTests(AftercareFixtures):
             0,
         )
 
+    def test_aftercare_call_is_closed_by_outcome_not_from_tasks(self):
+        task = self.first_open().task
+        response = self.post(
+            self.url(f"tasks/{task.id}"), {"version": task.version, "completed": True}
+        )
+        self.assertEqual(response.status_code, 409)
+        moved = self.post(
+            self.url(f"tasks/{task.id}"),
+            {"version": task.version, "due_at": task.due_at.isoformat()},
+        )
+        self.assertEqual(moved.status_code, 200)
+
     def test_finishing_plan_completes_case(self):
         while (checkin := self.first_open()) is not None:
             self.record(checkin, "stable")
@@ -219,7 +231,7 @@ class ReferralTests(AftercareFixtures):
         )
         self.assertEqual(lead.referrer, self.client_record)
         counted = self.client.get(f"/api/{self.url('aftercare')}/").json()
-        self.assertEqual(counted["referrals"], 1)
+        self.assertEqual(counted["counts"]["referrals"], 1)
         with self.assertRaisesMessage(ApiError, "Выпускник не найден"):
             self.lead(client_id=str(friend.id), referrer_id=str(friend.id))
         with self.assertRaises(ApiError):

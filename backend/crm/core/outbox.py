@@ -10,6 +10,7 @@ import random
 import uuid
 from datetime import timedelta
 
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -58,3 +59,83 @@ def backoff_seconds(attempt, retry_after=0, cap=3600):
     return max(
         retry_after, min(cap, 30 * 2 ** max(attempt - 1, 0)) + random.randint(0, 15)
     )
+
+
+class Queue:
+    """Очередь записей одной модели (Template Method).
+
+    Общий цикл исполнителя: `claim` берёт готовую запись под арендой, работа
+    выполняется вне транзакции, итог записывается под той же арендой
+    (`finish`, `fail`). Подкласс задаёт модель и лимиты, а в хуке `on_close`
+    — что сделать с записью при завершении: стереть содержимое, отметить
+    время. Записи хранят status, attempts, last_error и поля аренды.
+    """
+
+    model = None
+    max_attempts = 8
+    lease_seconds = 300
+    failed = "failed"
+    retry = "retry"
+
+    def on_close(self, job, status):
+        """Хук завершения; запись сохраняется сразу после него."""
+
+    @property
+    def objects(self):
+        return self.model.objects
+
+    @transaction.atomic
+    def claim(self):
+        now = timezone.now()
+        while True:
+            job = lock_next(self.objects, now)
+            if job is None:
+                return None
+            if job.attempts < self.max_attempts:
+                break
+            self.close(job, self.failed, "attempts_exhausted")
+        take_lease(job, self.lease_seconds, now)
+        job.attempts += 1
+        job.save()
+        return job
+
+    def current(self, job):
+        """Запись под блокировкой, если аренда ещё наша; вызывать в транзакции."""
+        return current_lease(self.objects, job)
+
+    def close(self, job, status, error=""):
+        job.status = status
+        job.last_error = error
+        release(job)
+        self.on_close(job, status)
+        job.save()
+
+    def postpone(self, job, error, retry_after=0):
+        """Повтор с паузой; при исчерпанных попытках — окончательный отказ."""
+        if job.attempts >= self.max_attempts:
+            self.close(job, self.failed, error)
+            return
+        job.status = self.retry
+        job.last_error = error
+        release(job)
+        delay = backoff_seconds(job.attempts, retry_after)
+        job.next_attempt_at = timezone.now() + timedelta(seconds=delay)
+        job.save()
+
+    @transaction.atomic
+    def finish(self, job, status, error=""):
+        current = self.current(job)
+        if current is not None:
+            self.close(current, status, error)
+        return current
+
+    @transaction.atomic
+    def fail(self, job, error, retryable, retry_after=0):
+        current = self.current(job)
+        if current is None:
+            return None
+        if retryable:
+            self.postpone(current, error, retry_after)
+        else:
+            self.close(current, self.failed, error)
+        return current

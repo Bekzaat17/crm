@@ -109,6 +109,11 @@ class ChannelFixtures(ImportFixtures):
         _, secret = FakeBot.instances[-1].webhooks[-1]
         return account, secret
 
+    def telegram_again(self):
+        self.assertEqual(self.connect_telegram().status_code, 201)
+        _, secret = FakeBot.instances[-1].webhooks[-1]
+        return ChannelAccount.objects.get(is_active=True), secret
+
     def hook(self, account, payload, headers):
         return self.site.post(
             f"/api/channels/{account.id}/webhook/",
@@ -235,6 +240,31 @@ class TelegramChannelTests(ChannelFixtures):
         worker.deliver_one(FakeBot(error=TelegramError(403, "http_403")))
         statuses = sorted(ChannelDelivery.objects.values_list("status", "last_error"))
         self.assertEqual(statuses, [("failed", "http_403"), ("retry", "http_429")])
+        # Ответ не дошёл: клиент снова ждёт ответа и возвращается во «Входящие».
+        lead = Lead.objects.get(pk=conversation.lead_id)
+        self.assertIsNotNone(lead.awaiting_reply_since)
+
+    def test_reconnecting_same_bot_continues_old_chats(self):
+        account, secret = self.telegram()
+        self.hook(
+            account,
+            telegram_update(1),
+            {"HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN": secret},
+        )
+        ChannelAccount.objects.update(is_active=False)
+        again, new_secret = self.telegram_again()
+        self.assertEqual(again.pk, account.pk)
+        self.hook(
+            again,
+            telegram_update(2),
+            {"HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN": new_secret},
+        )
+        self.assertEqual(Conversation.objects.filter(account=account).count(), 1)
+        self.assertEqual(Lead.objects.filter(title="Сообщение в Telegram").count(), 1)
+        old = self.hook(
+            again, telegram_update(3), {"HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN": secret}
+        )
+        self.assertEqual(old.status_code, 403)
 
     def test_manager_cannot_reply_in_hidden_lead_or_extension_chat(self):
         account, secret = self.telegram()

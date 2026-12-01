@@ -90,6 +90,14 @@ def update_task(actor, company_id, task_id, data):
     if "completed" in data:
         if not isinstance(data["completed"], bool):
             raise ApiError("Состояние выполнения должно быть логическим значением.")
+        # Контакт сопровождения закрывается итогом («Стабилен», «Срыв»…):
+        # иначе план сопровождения не узнает, что звонок состоялся.
+        if data["completed"] != bool(task.completed_at) and hasattr(
+            task, "aftercare_checkin"
+        ):
+            raise ApiError(
+                "Это звонок сопровождения: отметьте итог в карточке обращения.", 409
+            )
         if data["completed"] != bool(task.completed_at):
             task.completed_at = timezone.now() if data["completed"] else None
             changes.append(

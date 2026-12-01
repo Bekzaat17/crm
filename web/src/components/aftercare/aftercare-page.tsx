@@ -4,7 +4,6 @@ import Link from "next/link";
 import { formatDate, todayInput } from "@/lib/format";
 import type { AftercareCase, AftercareStatus } from "@/lib/types";
 import { usePagedList } from "@/lib/use-paged-list";
-import { useResource } from "@/lib/use-resource";
 import { ErrorAlert, LoadingState, LoadMore } from "@/components/ui/feedback";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useCompany } from "@/components/workspace/company-context";
@@ -18,24 +17,21 @@ const FILTERS: [AftercareStatus | "all", string][] = [
   ["all", "Все"],
 ];
 
-type Summary = {
-  counts: Record<AftercareStatus, number>;
-  referrals: number;
-};
+type Counts = Partial<Record<AftercareStatus | "referrals", number>>;
 
-function Tiles({ summary }: { summary: Summary }) {
-  const tiles: [string, number, string][] = [
-    ["Сопровождаются", summary.counts.active, "Плановые звонки идут"],
-    ["Срывы", summary.counts.relapse, "Открыто повторное поступление"],
-    ["Завершили год", summary.counts.completed, "План пройден"],
-    ["Рекомендации", summary.referrals, "Обращения от выпускников за год"],
+function Tiles({ counts }: { counts: Counts }) {
+  const tiles: [string, number | undefined, string][] = [
+    ["Сопровождаются", counts.active, "Плановые звонки идут"],
+    ["Срывы", counts.relapse, "Открыто повторное поступление"],
+    ["Завершили год", counts.completed, "План пройден"],
+    ["Рекомендации", counts.referrals, "Обращения от выпускников за год"],
   ];
   return (
     <div className="kpi-grid">
       {tiles.map(([label, value, hint]) => (
         <article className="card kpi" key={label}>
           <span>{label}</span>
-          <strong>{value}</strong>
+          <strong>{value ?? 0}</strong>
           <small className="muted">{hint}</small>
         </article>
       ))}
@@ -48,7 +44,6 @@ export function AftercarePage() {
   const { item, eyebrow } = useSection();
   const [status, setStatus] = useState<AftercareStatus | "all">("active");
   const cases = usePagedList<AftercareCase>(`${root}/aftercare`, { status });
-  const summary = useResource<Summary>(`${root}/aftercare?status=all`);
   const today = todayInput();
   return (
     <>
@@ -57,7 +52,7 @@ export function AftercarePage() {
         title={item?.label || "Сопровождение"}
         description={item?.description}
       />
-      {summary.data && <Tiles summary={summary.data} />}
+      <Tiles counts={cases.counts as Counts} />
       <div className="sales-toolbar">
         <label className="sr-only" htmlFor="aftercare-status">
           Статус сопровождения
@@ -79,10 +74,7 @@ export function AftercarePage() {
         Выписку отмечают в карточке обращения на этапе «Поступил». Звонки
         выпускникам появляются и в «Задачах».
       </p>
-      <ErrorAlert
-        message={cases.error || summary.error}
-        onRetry={cases.reload}
-      />
+      <ErrorAlert message={cases.error} onRetry={cases.reload} />
       {cases.loading && !cases.items.length ? (
         <LoadingState />
       ) : !cases.items.length ? (

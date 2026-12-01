@@ -85,12 +85,33 @@ def connect_channel(actor, company_id, data):
         provider=account.provider, external_id=visible["external_id"], is_active=True
     ).exists():
         raise ApiError("Этот канал уже подключён в CRM.", 409)
-    account.external_id = visible["external_id"]
-    account.name = clean_text(
+    name = clean_text(
         data.get("name") or visible["name"] or kit.label, "Название канала", 120
     )
-    channel.connect(webhook_url(account), secret)
-    account.save(force_insert=True)
+    # Тот же бот, отключённый раньше в этой компании, включается снова: старые
+    # чаты продолжаются в своих диалогах, а не открывают новые заявки.
+    previous = (
+        ChannelAccount.objects.select_for_update()
+        .filter(
+            organization_id=company_id,
+            provider=account.provider,
+            external_id=visible["external_id"],
+            is_active=False,
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    if previous:
+        for field in ("credentials", "webhook_secret_hash", "source", "branch"):
+            setattr(previous, field, getattr(account, field))
+        previous.is_active, previous.last_error = True, ""
+        previous.version += 1
+        account = previous
+    account.external_id, account.name = visible["external_id"], name
+    # Сначала запись, потом вебхук: если сохранить не удастся, провайдер не
+    # будет слать сообщения на несуществующий канал.
+    account.save(force_insert=previous is None)
+    kit(account, credentials).connect(webhook_url(account), secret)
     audit.record(company_id, actor, "channel.connected", account.id)
     return account, credentials.get("verify_token", "")
 

@@ -1,5 +1,7 @@
 """Досье обращения для модели: профиль, история и переписка — обезличенно."""
 
+from django.db.models import F
+
 from crm.conversations.models import Message
 from crm.sales.models import Lead
 
@@ -47,7 +49,9 @@ def _messages(lead):
     messages = (
         Message.objects.filter(conversation__lead=lead)
         .exclude(text="")
-        .order_by("-sent_at", "-position")[:MAX_MESSAGES]
+        # Сообщения без времени (Instagram) — не «самые новые»: в PostgreSQL
+        # NULL при сортировке по убыванию оказался бы первым.
+        .order_by(F("sent_at").desc(nulls_last=True), "-position")[:MAX_MESSAGES]
     )
     return [
         f"{'Клиент' if m.direction == Message.Direction.INCOMING else 'Центр'}: {m.text}"

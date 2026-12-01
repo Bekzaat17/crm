@@ -14,11 +14,10 @@ from crm.sales.models import Lead, PipelineStage
 from crm.work.models import FollowUpTask
 
 from .models import ReminderDispatch
-from .services import enabled_channels, enqueue
+from .services import SUBJECT, enabled_channels, enqueue
 
 # Старые просрочки не рассылаются при первом запуске или после простоя.
 WINDOW = timedelta(hours=24)
-SUBJECT = "RehubPro CRM"
 TEXTS = {
     "task": "Наступил срок задачи по обращению. Откройте CRM, чтобы посмотреть подробности.",
     "contact": "Пора связаться по обращению. Откройте CRM, чтобы посмотреть подробности.",
