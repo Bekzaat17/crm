@@ -152,6 +152,14 @@ class Lead(models.Model):
         max_length=20, choices=Readiness.choices, blank=True, default=""
     )
     urgent = models.BooleanField(default=False)
+    # Выпускник, который порекомендовал центр (источник «Рекомендация выпускника»).
+    referrer = models.ForeignKey(
+        Client,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="referrals",
+    )
     refusal_reason = models.CharField(max_length=500, blank=True)
     next_contact_at = models.DateTimeField(null=True, blank=True)
     # Первая попытка связаться (итог звонка или смена этапа). Пусто — заявка

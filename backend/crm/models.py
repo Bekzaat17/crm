@@ -1,6 +1,7 @@
 """Реестр моделей приложения crm. Модели принадлежат доменным пакетам."""
 
 from crm.accounts.models import User, UserManager
+from crm.aftercare.models import AftercareCase, AftercareCheckin
 from crm.assistant.models import AssistantRun, AssistantSettings
 from crm.automation.models import Scenario, ScenarioRun
 from crm.channels.models import ChannelAccount, ChannelDelivery
@@ -42,6 +43,8 @@ from crm.sales.models import (
 from crm.work.models import FollowUpTask
 
 __all__ = [
+    "AftercareCase",
+    "AftercareCheckin",
     "AssistantRun",
     "AssistantSettings",
     "ChannelAccount",

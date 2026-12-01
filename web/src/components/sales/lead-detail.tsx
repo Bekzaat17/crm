@@ -10,6 +10,7 @@ import { Admission } from "@/components/integrations/admission";
 import { useCompany } from "@/components/workspace/company-context";
 import { CallActions, PhoneLinks } from "@/components/intake/call-actions";
 import { LeadAssistant } from "@/components/assistant/lead-assistant";
+import { LeadAftercare } from "@/components/aftercare/lead-aftercare";
 import { LeadActivity } from "./lead-activity";
 import { LeadScenarioRuns } from "./lead-scenario-runs";
 import { LeadConversations } from "./lead-conversations";
@@ -68,6 +69,7 @@ export function LeadDetail() {
         meta={meta.data}
         onSaved={lead.reload}
       />
+      <LeadAftercare lead={record} onChanged={lead.reload} />
       <article className="card sales-section">
         <Admission
           root={root}

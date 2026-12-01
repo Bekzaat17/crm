@@ -48,7 +48,7 @@ def contacts_due(request, organization_id):
     queryset = (
         open_leads(leads_for(member))
         .filter(next_contact_at__lte=timezone.now())
-        .select_related("client", "assignee__user", "stage", "caller")
+        .select_related("client", "assignee__user", "stage", "caller", "referrer")
         .order_by("next_contact_at", "id")
     )
     rows, total, more = page(queryset, request.GET.get("page", "1"))

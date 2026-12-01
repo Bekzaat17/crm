@@ -20,7 +20,7 @@ def inbox(member):
         leads_for(member)
         .filter(waiting, stage__kind=PipelineStage.Kind.OPEN)
         .annotate(waiting_since=Coalesce("awaiting_reply_since", "created_at"))
-        .select_related("client", "assignee__user", "stage", "caller")
+        .select_related("client", "assignee__user", "stage", "caller", "referrer")
         .order_by("-urgent", "waiting_since", "id")
     )
 

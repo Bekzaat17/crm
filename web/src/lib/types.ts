@@ -102,6 +102,8 @@ export type LeadRecord = {
   readiness: string;
   readiness_label: string;
   urgent: boolean;
+  referrer_id: string;
+  referrer_name: string;
   stage: string;
   stage_label: string;
   stage_kind: StageKind;
@@ -308,4 +310,32 @@ export type ChannelAccount = {
   last_error: string;
   version: number;
   verify_token?: string;
+};
+
+export type CheckinOutcome = "stable" | "struggling" | "no_contact" | "relapse";
+
+export type AftercareCheckin = {
+  id: string;
+  label: string;
+  due_on: string;
+  outcome: CheckinOutcome | "";
+  outcome_label: string;
+  note: string;
+  completed_at: string;
+};
+
+export type AftercareStatus = "active" | "relapse" | "completed" | "lost";
+
+export type AftercareCase = {
+  id: string;
+  lead_id: string;
+  client_name: string;
+  assignee_name: string;
+  discharged_on: string;
+  status: AftercareStatus;
+  status_label: string;
+  next_checkin: AftercareCheckin | null;
+  readmission_id: string;
+  version: number;
+  checkins?: AftercareCheckin[];
 };

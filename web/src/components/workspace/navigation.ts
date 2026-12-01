@@ -2,6 +2,7 @@ import {
   Activity,
   BarChart3,
   CheckSquare,
+  HeartHandshake,
   Inbox,
   Layers3,
   LayoutDashboard,
@@ -53,6 +54,13 @@ export const NAVIGATION: NavItem[] = [
     label: "Задачи",
     description: "Задачи менеджеров, сроки и следующие контакты.",
     icon: CheckSquare,
+  },
+  {
+    path: "/aftercare",
+    label: "Сопровождение",
+    description:
+      "Выпускники после выписки: плановые звонки, срывы и повторные поступления.",
+    icon: HeartHandshake,
   },
   {
     path: "/analytics",

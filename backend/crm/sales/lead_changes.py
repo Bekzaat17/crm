@@ -20,7 +20,14 @@ from crm.core.validation import (
 from crm.organizations.models import Membership
 from crm.organizations.permissions import Perm, require
 
-from .models import Addiction, Lead, PipelineStage, Readiness, RelatedContact
+from .models import (
+    Addiction,
+    Client,
+    Lead,
+    PipelineStage,
+    Readiness,
+    RelatedContact,
+)
 from .pipeline import find_stage
 from .sources import clean_source
 
@@ -145,6 +152,30 @@ class CallerRule:
         return [f"Обращается: {who}"]
 
 
+class ReferrerRule:
+    """Кто порекомендовал центр: другой клиент этой же компании."""
+
+    def apply(self, lead, data, ctx):
+        if "referrer_id" not in data:
+            return []
+        value = data["referrer_id"]
+        referrer = None
+        if value not in (None, ""):
+            referrer = (
+                Client.objects.filter(
+                    pk=identifier(value), organization_id=ctx.company_id
+                )
+                .exclude(pk=lead.client_id)
+                .first()
+            )
+            if referrer is None:
+                raise ApiError("Выпускник не найден в этой компании.")
+        if (referrer.pk if referrer else None) == lead.referrer_id:
+            return []
+        lead.referrer = referrer
+        return [f"Рекомендовал: {referrer.name}" if referrer else "Рекомендатель снят"]
+
+
 @dataclass(frozen=True)
 class ChoiceRule:
     """Значение из перечня (вид зависимости, готовность пациента)."""
@@ -187,6 +218,7 @@ class FlagRule:
 PROFILE_RULES: tuple[LeadFieldRule, ...] = (
     SourceRule(),
     CallerRule(),
+    ReferrerRule(),
     ChoiceRule("addiction", "Вид зависимости", Addiction),
     ChoiceRule("readiness", "Готовность пациента", Readiness),
     FlagRule("urgent", "Отмечено как срочное", "Снята отметка срочности"),

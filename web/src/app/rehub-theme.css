@@ -1326,3 +1326,34 @@ h3:has(> .subtle-pill) {
     grid-template-columns: 1fr;
   }
 }
+
+/* Сопровождение после выписки. */
+.checkins {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+.checkin {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 12px;
+}
+.checkin.done {
+  background: var(--canvas);
+}
+.checkin.planned {
+  grid-template-columns: 1fr auto;
+  color: var(--muted);
+}
+.checkin.overdue {
+  border-color: #f5cfb9;
+}
+.aftercare-row {
+  display: grid !important;
+  gap: 4px;
+}

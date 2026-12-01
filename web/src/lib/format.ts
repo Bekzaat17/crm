@@ -41,6 +41,18 @@ export function toLocalInput(value: string) {
 export const fromLocalInput = (value: FormDataEntryValue | null | undefined) =>
   value ? new Date(String(value)).toISOString() : "";
 
+const dateFormat = new Intl.DateTimeFormat("ru", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+/** Дата ГГГГ-ММ-ДД без сдвига часового пояса: «7 декабря 2026 г.». */
+export function formatDate(value: string) {
+  const [y, m, d] = value.split("-").map(Number);
+  return dateFormat.format(new Date(y, m - 1, d));
+}
+
 /** Сегодняшняя дата для атрибута max у полей type="date". */
 export const todayInput = () => new Date().toLocaleDateString("en-CA");
 

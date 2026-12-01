@@ -124,6 +124,7 @@ export function LeadForm({
         meta={meta}
         lead={lead}
         contacts={lead.client_contacts}
+        clientId={lead.client_id}
       />
       <p className="small muted">
         Этап с типом «Поступил» фиксирует факт в CRM. Передача резидента в

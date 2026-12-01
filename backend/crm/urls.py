@@ -10,6 +10,7 @@ urlpatterns = [
     path("", include("crm.assistant.urls")),
     path("", include("crm.automation.urls")),
     path("", include("crm.channels.urls")),
+    path("", include("crm.aftercare.urls")),
     path("", include("crm.accounts.urls")),
     path("", include("crm.organizations.urls")),
     path("", include("crm.notifications.urls")),

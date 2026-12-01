@@ -21,7 +21,7 @@ from .serializers import (
     stage_data,
 )
 
-LEAD_RELATED = ("client", "assignee__user", "stage", "caller")
+LEAD_RELATED = ("client", "assignee__user", "stage", "caller", "referrer")
 
 
 def digits_filter(field, query):
