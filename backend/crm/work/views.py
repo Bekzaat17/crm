@@ -7,6 +7,7 @@ from crm.organizations.context import get_membership
 from crm.sales.selectors import leads_for
 from crm.sales.serializers import lead_data
 
+from .my_day import my_day
 from .selectors import filtered_tasks, open_leads, sales_summary
 from .serializers import task_data
 from .services import create_task, update_task
@@ -55,3 +56,9 @@ def contacts_due(request, organization_id):
     return JsonResponse(
         {"items": [lead_data(lead) for lead in rows], "total": total, "has_more": more}
     )
+
+
+@endpoint(["GET"], authenticated=True)
+def my_day_view(request, organization_id):
+    member = get_membership(request.user, organization_id)
+    return JsonResponse(my_day(member))

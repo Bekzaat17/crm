@@ -3,7 +3,6 @@ from django.http import JsonResponse
 
 from crm.core.http import endpoint
 from crm.core.pagination import page
-from crm.core.phones import phone_digits
 from crm.organizations.context import get_membership
 from crm.organizations.models import Branch, Membership
 from crm.organizations.permissions import Perm, can
@@ -12,7 +11,14 @@ from crm.work.serializers import kind_data
 
 from . import calls, pipeline, services, sources
 from .models import Addiction, Readiness
-from .selectors import clients_for, find_client, find_lead, leads_for
+from .selectors import (
+    clients_for,
+    digits_filter,
+    find_client,
+    find_lead,
+    leads_for,
+    search_clients,
+)
 from .serializers import (
     choices_data,
     client_data,
@@ -22,12 +28,6 @@ from .serializers import (
 )
 
 LEAD_RELATED = ("client", "assignee__user", "stage", "caller", "referrer")
-
-
-def digits_filter(field, query):
-    """Поиск по номеру в любом формате: «8 701…» найдёт «+7 701…»."""
-    digits = phone_digits(query)
-    return Q(**{f"{field}__contains": digits}) if len(digits) >= 4 else Q(pk=None)
 
 
 @endpoint(["GET"], authenticated=True)
@@ -73,17 +73,8 @@ def clients(request, organization_id):
             ),
             status=201,
         )
-    qs = clients_for(m)
-    q = request.GET.get("q", "").strip()[:160]
-    if q:
-        qs = qs.filter(
-            Q(name__icontains=q)
-            | Q(phone__icontains=q)
-            | Q(contacts__phone__icontains=q)
-            | digits_filter("phone_digits", q)
-            | digits_filter("contacts__phone_digits", q)
-            | Q(contacts__name__icontains=q)
-        ).distinct()
+    q = request.GET.get("q", "")
+    qs = search_clients(m, q) if q.strip() else clients_for(m)
     rows, total, more = page(
         qs.order_by("-created_at", "id"), request.GET.get("page", "1")
     )
@@ -284,3 +275,47 @@ def restore_lead_source(request, organization_id, source_id):
 def log_call(request, organization_id, lead_id):
     lead = calls.log_call(request.user, organization_id, lead_id, request.payload)
     return JsonResponse(lead_data(lead), status=201)
+
+
+SEARCH_CLIENTS = 8
+SEARCH_LEADS_PER_CLIENT = 3
+
+
+@endpoint(["GET"], authenticated=True)
+def search(request, organization_id):
+    """Глобальный поиск: карточки по ФИО и телефону с их обращениями."""
+    member = get_membership(request.user, organization_id)
+    query = request.GET.get("q", "").strip()
+    if len(query) < 2:
+        return JsonResponse({"items": []})
+    clients = list(search_clients(member, query).order_by("name")[:SEARCH_CLIENTS])
+    leads = (
+        leads_for(member)
+        .filter(client__in=clients)
+        .select_related("stage")
+        .order_by("-updated_at")
+    )
+    by_client = {client.pk: [] for client in clients}
+    for lead in leads:
+        if len(by_client[lead.client_id]) < SEARCH_LEADS_PER_CLIENT:
+            by_client[lead.client_id].append(
+                {
+                    "id": str(lead.id),
+                    "title": lead.title,
+                    "stage": lead.stage.name,
+                    "stage_kind": lead.stage.kind,
+                }
+            )
+    return JsonResponse(
+        {
+            "items": [
+                {
+                    "id": str(c.id),
+                    "name": c.name,
+                    "phone": c.phone,
+                    "leads": by_client[c.pk],
+                }
+                for c in clients
+            ]
+        }
+    )

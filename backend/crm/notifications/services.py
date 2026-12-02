@@ -8,6 +8,7 @@ from crm.core.errors import ApiError
 
 from .models import (
     Channel,
+    Notification,
     NotificationPreference,
     OutboundMessage,
     PushSubscription,
@@ -44,13 +45,24 @@ SUBJECT = "RehubPro CRM"
 OPEN_CRM = "Откройте CRM, чтобы посмотреть подробности."
 
 
-def notify(user, *, kind, dedup_key, text, url):
-    """Нейтральное уведомление по всем включённым каналам пользователя.
+def notify(user, *, organization_id, kind, dedup_key, text, url, action=OPEN_CRM):
+    """Нейтральное уведомление: в CRM и по всем включённым каналам пользователя.
 
     Текст без данных клиента: подробности сотрудник видит в CRM по ссылке.
-    dedup_key — основа ключа: повтор с тем же ключом не дублирует сообщение.
-    Возвращает число поставленных в очередь сообщений.
+    Во внешние каналы к тексту добавляется призыв `action` — в самой CRM он
+    лишний. dedup_key — основа ключа: повтор с тем же ключом не дублирует
+    сообщение. Возвращает число поставленных в очередь внешних сообщений.
     """
+    Notification.objects.get_or_create(
+        dedup_key=dedup_key[:200],
+        defaults=dict(
+            user=user,
+            organization_id=organization_id,
+            kind=kind,
+            text=text[:300],
+            url=url,
+        ),
+    )
     channels = enabled_channels(user)
     for channel in channels:
         enqueue(
@@ -58,7 +70,7 @@ def notify(user, *, kind, dedup_key, text, url):
             kind=kind,
             dedup_key=f"{dedup_key}:{channel}",
             subject=SUBJECT,
-            body=text,
+            body=f"{text} {action}",
             url=url,
             user=user,
         )
@@ -144,3 +156,23 @@ def subscribe_push(user, data):
 def unsubscribe_push(user, endpoint):
     if isinstance(endpoint, str):
         PushSubscription.objects.filter(user=user, endpoint=endpoint).delete()
+
+
+FEED_SIZE = 30
+
+
+def inbox_feed(user, organization_id):
+    return Notification.objects.filter(
+        user=user, organization_id=organization_id
+    ).order_by("-created_at", "-id")
+
+
+def mark_read(user, organization_id, data):
+    """Отметить прочитанными выбранные уведомления или все в компании."""
+    unread = inbox_feed(user, organization_id).filter(read_at__isnull=True)
+    if data.get("all") is not True:
+        ids = data.get("ids")
+        if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+            raise ApiError("Передайте список уведомлений.")
+        unread = unread.filter(pk__in=ids[:100])
+    return unread.update(read_at=timezone.now())

@@ -117,3 +117,33 @@ class ReminderDispatch(models.Model):
                 name="crm_unique_reminder",
             )
         ]
+
+
+class Notification(models.Model):
+    """Уведомление в самой CRM (колокольчик): видно в своей компании.
+
+    Текст нейтральный, как у внешних каналов; ключ повтора не даёт одному
+    событию создать два уведомления.
+    """
+
+    id = models.BigAutoField(primary_key=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    organization = models.ForeignKey(
+        "crm.Organization", on_delete=models.CASCADE, related_name="+"
+    )
+    kind = models.CharField(max_length=40)
+    text = models.CharField(max_length=300)
+    url = models.CharField(max_length=500, blank=True)
+    dedup_key = models.CharField(max_length=200, unique=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["user", "organization", "-created_at"]),
+            models.Index(
+                fields=["user", "organization"],
+                condition=models.Q(read_at__isnull=True),
+                name="crm_unread_notification_idx",
+            ),
+        ]

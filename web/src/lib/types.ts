@@ -339,3 +339,29 @@ export type AftercareCase = {
   version: number;
   checkins?: AftercareCheckin[];
 };
+
+export type MyDaySection<T> = { count: number; items: T[] };
+
+export type MyDay = {
+  waiting: MyDaySection<LeadRecord>;
+  overdue: MyDaySection<Task>;
+  today: MyDaySection<Task>;
+  contacts: MyDaySection<LeadRecord>;
+  team: { waiting: number; overdue: number } | null;
+};
+
+export type AppNotification = {
+  id: number;
+  kind: string;
+  text: string;
+  url: string;
+  read: boolean;
+  created_at: string;
+};
+
+export type SearchResult = {
+  id: string;
+  name: string;
+  phone: string;
+  leads: { id: string; title: string; stage: string; stage_kind: StageKind }[];
+};

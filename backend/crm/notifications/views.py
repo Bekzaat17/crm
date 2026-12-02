@@ -2,9 +2,11 @@ from django.http import JsonResponse
 
 from crm.core.http import endpoint
 from crm.core.throttle import throttle
+from crm.organizations.context import get_membership
 
 from . import services, telegram_link
-from .serializers import notification_state
+from .serializers import notification_data, notification_state
+from .services import FEED_SIZE, inbox_feed
 
 
 @endpoint(["GET", "POST"], authenticated=True)
@@ -38,3 +40,23 @@ def push_subscribe(request):
 def push_unsubscribe(request):
     services.unsubscribe_push(request.user, request.payload.get("endpoint"))
     return JsonResponse(notification_state(request.user))
+
+
+@endpoint(["GET"], authenticated=True)
+def feed(request, organization_id):
+    """Уведомления сотрудника в этой компании и число непрочитанных."""
+    get_membership(request.user, organization_id)
+    mine = inbox_feed(request.user, organization_id)
+    return JsonResponse(
+        {
+            "items": [notification_data(n) for n in mine[:FEED_SIZE]],
+            "unread": mine.filter(read_at__isnull=True).count(),
+        }
+    )
+
+
+@endpoint(["POST"], authenticated=True)
+def mark_read(request, organization_id):
+    get_membership(request.user, organization_id)
+    marked = services.mark_read(request.user, organization_id, request.payload)
+    return JsonResponse({"marked": marked})

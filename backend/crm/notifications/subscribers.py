@@ -10,9 +10,7 @@ from crm.events.types import EventType
 from crm.organizations.models import Membership
 from crm.sales.models import Lead
 
-from .services import OPEN_CRM, notify
-
-ASSIGNED_TEXT = f"Вам назначено обращение. {OPEN_CRM}"
+from .services import notify
 
 
 @subscriber(
@@ -38,9 +36,10 @@ def notify_new_assignee(event):
         return
     notify(
         member.user,
+        organization_id=event.organization_id,
         kind="lead.assigned",
         dedup_key=f"event:{event.id}",
-        text=ASSIGNED_TEXT,
+        text="Вам назначено обращение.",
         url=f"/c/{event.organization_id}/leads/{event.subject_id}",
     )
 
@@ -62,8 +61,10 @@ def notify_about_message(event):
     source = Source(event.data["source"]).label
     notify(
         user,
+        organization_id=event.organization_id,
         kind="message.received",
         dedup_key=f"event:{event.id}",
-        text=f"Клиент написал в {source}. Откройте CRM, чтобы ответить.",
+        text=f"Клиент написал в {source}.",
+        action="Откройте CRM, чтобы ответить.",
         url=f"/c/{event.organization_id}/leads/{event.subject_id}",
     )

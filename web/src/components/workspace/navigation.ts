@@ -5,8 +5,8 @@ import {
   HeartHandshake,
   Inbox,
   Layers3,
-  LayoutDashboard,
   Settings,
+  Sun,
   UserRound,
   Users,
   type LucideIcon,
@@ -25,9 +25,9 @@ export type NavItem = {
 export const NAVIGATION: NavItem[] = [
   {
     path: "",
-    label: "Обзор",
-    description: "Сводка по обращениям и задачам компании.",
-    icon: LayoutDashboard,
+    label: "Мой день",
+    description: "Что сделать сегодня по вашим обращениям.",
+    icon: Sun,
   },
   {
     path: "/inbox",

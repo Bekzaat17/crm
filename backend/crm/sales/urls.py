@@ -15,6 +15,7 @@ urlpatterns = [
     path(f"{company}/sources/<uuid:source_id>/", views.edit_lead_source),
     path(f"{company}/sources/<uuid:source_id>/archive/", views.archive_lead_source),
     path(f"{company}/sources/<uuid:source_id>/restore/", views.restore_lead_source),
+    path(f"{company}/search/", views.search),
     path(f"{company}/clients/", views.clients),
     path(f"{company}/clients/<uuid:client_id>/", views.client_detail),
     path(f"{company}/clients/<uuid:client_id>/contacts/", views.add_contact),

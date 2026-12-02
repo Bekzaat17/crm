@@ -1,5 +1,5 @@
-import { Overview } from "@/components/overview/overview";
+import { MyDayPage } from "@/components/my-day/my-day";
 
-export default function OverviewPage() {
-  return <Overview />;
+export default function MyDay() {
+  return <MyDayPage />;
 }

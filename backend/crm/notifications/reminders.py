@@ -14,35 +14,30 @@ from crm.sales.models import Lead, PipelineStage
 from crm.work.models import FollowUpTask
 
 from .models import ReminderDispatch
-from .services import SUBJECT, enabled_channels, enqueue
+from .services import notify
 
 # Старые просрочки не рассылаются при первом запуске или после простоя.
 WINDOW = timedelta(hours=24)
 TEXTS = {
-    "task": "Наступил срок задачи по обращению. Откройте CRM, чтобы посмотреть подробности.",
-    "contact": "Пора связаться по обращению. Откройте CRM, чтобы посмотреть подробности.",
+    "task": "Наступил срок задачи по обращению.",
+    "contact": "Пора связаться по обращению.",
 }
 
 
-def _remind(kind, object_id, due_at, user, lead, channels):
+def _remind(kind, object_id, due_at, user, lead):
     try:
         with transaction.atomic():
             ReminderDispatch.objects.create(
                 kind=kind, object_id=object_id, due_at=due_at, user=user
             )
-            for channel in channels:
-                enqueue(
-                    channel=channel,
-                    kind=f"reminder.{kind}",
-                    dedup_key=(
-                        f"reminder:{kind}:{object_id}:{due_at.isoformat()}"
-                        f":{user.pk}:{channel}"
-                    ),
-                    subject=SUBJECT,
-                    body=TEXTS[kind],
-                    url=f"/c/{lead.organization_id}/leads/{lead.id}",
-                    user=user,
-                )
+            notify(
+                user,
+                organization_id=lead.organization_id,
+                kind=f"reminder.{kind}",
+                dedup_key=f"reminder:{kind}:{object_id}:{due_at.isoformat()}:{user.pk}",
+                text=TEXTS[kind],
+                url=f"/c/{lead.organization_id}/leads/{lead.id}",
+            )
     except IntegrityError:
         return 0  # уже поставлено другим исполнителем
     return 1
@@ -63,13 +58,6 @@ def _not_sent(kind, object_ref, due_ref, user_ref):
 def schedule_reminders(now=None):
     now = now or timezone.now()
     since = now - WINDOW
-    channels_cache = {}
-
-    def channels(user):
-        if user.pk not in channels_cache:
-            channels_cache[user.pk] = enabled_channels(user)
-        return channels_cache[user.pk]
-
     created = 0
     tasks = (
         FollowUpTask.objects.filter(
@@ -83,9 +71,7 @@ def schedule_reminders(now=None):
     )
     for task in tasks:
         user = task.lead.assignee.user
-        created += _remind(
-            "task", task.id, task.due_at, user, task.lead, channels(user)
-        )
+        created += _remind("task", task.id, task.due_at, user, task.lead)
     leads = (
         Lead.objects.filter(
             next_contact_at__lte=now,
@@ -98,7 +84,5 @@ def schedule_reminders(now=None):
     )
     for lead in leads:
         user = lead.assignee.user
-        created += _remind(
-            "contact", lead.id, lead.next_contact_at, user, lead, channels(user)
-        )
+        created += _remind("contact", lead.id, lead.next_contact_at, user, lead)
     return created

@@ -10,7 +10,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Protocol
 
-from crm.notifications.services import OPEN_CRM, notify
+from crm.notifications.services import notify
 from crm.organizations.models import Membership
 from crm.organizations.permissions import Perm, can
 from crm.sales.models import Lead
@@ -60,9 +60,10 @@ class Notify:
         sent = sum(
             notify(
                 member.user,
+                organization_id=lead.organization_id,
                 kind="scenario",
                 dedup_key=f"scenario:{run_id}:{member.user_id}",
-                text=f"{self.text} {OPEN_CRM}",
+                text=self.text,
                 url=f"/c/{lead.organization_id}/leads/{lead.id}",
             )
             for member in self.audience.members(lead)

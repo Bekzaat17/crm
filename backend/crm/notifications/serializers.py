@@ -20,3 +20,14 @@ def notification_state(user):
             "subscriptions": PushSubscription.objects.filter(user=user).count(),
         },
     }
+
+
+def notification_data(notification):
+    return {
+        "id": notification.id,
+        "kind": notification.kind,
+        "text": notification.text,
+        "url": notification.url,
+        "read": notification.read_at is not None,
+        "created_at": notification.created_at.isoformat(),
+    }

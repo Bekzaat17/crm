@@ -1365,3 +1365,151 @@ h3:has(> .subtle-pill) {
 .bar-list.funnel .bar-value {
   white-space: nowrap;
 }
+
+/* Верхняя панель: поиск, установка и уведомления. */
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.global-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--canvas);
+  color: var(--muted);
+}
+.global-search input {
+  width: 240px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 10px 0;
+  font-size: 12px;
+}
+.search-results,
+.notification-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: min(380px, calc(100vw - 32px));
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px #0f172a1f;
+  padding: 10px;
+}
+.search-result {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+}
+.search-result + .search-result {
+  border-top: 1px solid var(--line);
+}
+.search-result a {
+  color: var(--ink);
+}
+.search-lead {
+  color: var(--primary) !important;
+  padding-left: 10px;
+}
+.notification-bell {
+  position: relative;
+}
+.bell-count {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #f04438;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+.notification-panel header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 6px 10px;
+}
+.notification-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.notification-panel li button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.notification-panel li.unread button {
+  background: var(--primary-tint);
+  font-weight: 600;
+}
+.my-day-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.my-day-list {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.my-day-list a {
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.my-day-list a:hover {
+  background: var(--canvas);
+}
+@media (max-width: 900px) {
+  .my-day-grid {
+    grid-template-columns: 1fr;
+  }
+  .breadcrumb {
+    display: none;
+  }
+  .topbar-actions {
+    flex: 1;
+  }
+  .global-search {
+    flex: 1;
+  }
+  .global-search input {
+    width: 100%;
+  }
+  .install-app {
+    display: none;
+  }
+}

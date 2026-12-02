@@ -11,7 +11,10 @@ import {
 import { api } from "@/lib/api";
 import { Brand } from "@/components/brand";
 import { useCompany } from "./company-context";
+import { GlobalSearch } from "./global-search";
+import { InstallApp } from "./install-app";
 import { activeNav, NAVIGATION } from "./navigation";
+import { NotificationBell } from "./notification-bell";
 
 function Sidebar() {
   const { base, session, organization, can, companyId } = useCompany();
@@ -109,10 +112,15 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
       <Sidebar />
       <section className="workspace-main">
         <header className="topbar">
-          <div>
+          <div className="breadcrumb">
             <span className="muted">Рабочее пространство</span>
             <span className="breadcrumb-separator">/</span>
             <strong>{current?.label || "Раздел"}</strong>
+          </div>
+          <div className="topbar-actions">
+            <GlobalSearch />
+            <InstallApp />
+            <NotificationBell />
           </div>
         </header>
         <div className="workspace-content">
