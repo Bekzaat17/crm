@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 
 from django.db import models
 from django.utils import timezone
@@ -8,7 +9,8 @@ from crm.organizations.models import Branch, Organization
 
 
 class ChannelAccount(models.Model):
-    """Подключённый канал компании: бот Telegram или номер WhatsApp Business.
+    """Подключённый канал компании: бот Telegram, номер WhatsApp Business или
+    профессиональный аккаунт Instagram.
 
     Ключи провайдера хранятся зашифрованными (`credentials`) и не попадают в
     ответы API и журналы; секрет вебхука Telegram — только хешем.
@@ -17,6 +19,14 @@ class ChannelAccount(models.Model):
     class Provider(models.TextChoices):
         TELEGRAM = "telegram_bot", "Telegram-бот"
         WHATSAPP = "whatsapp_cloud", "WhatsApp Business (Cloud API)"
+        INSTAGRAM = "instagram_login", "Instagram Direct"
+
+    # Правила Meta: свободный текст — только в течение суток после сообщения
+    # клиента. WhatsApp после этого разрешает одобренные шаблоны.
+    REPLY_WINDOWS = {
+        Provider.WHATSAPP: timedelta(hours=24),
+        Provider.INSTAGRAM: timedelta(hours=24),
+    }
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(
@@ -36,6 +46,8 @@ class ChannelAccount(models.Model):
     poll_offset = models.BigIntegerField(default=0)
     last_error = models.CharField(max_length=120, blank=True)
     last_event_at = models.DateTimeField(null=True)
+    # Одобренные в Meta шаблоны WhatsApp: [{"name", "language", "text"}].
+    templates = models.JSONField(default=list, blank=True)
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -47,10 +59,26 @@ class ChannelAccount(models.Model):
                 name="crm_unique_active_channel",
             ),
             models.CheckConstraint(
-                condition=models.Q(provider__in=["telegram_bot", "whatsapp_cloud"]),
+                condition=models.Q(
+                    provider__in=["telegram_bot", "whatsapp_cloud", "instagram_login"]
+                ),
                 name="crm_valid_channel_provider",
             ),
         ]
+
+    @property
+    def supports_templates(self):
+        return self.provider == self.Provider.WHATSAPP
+
+    def reply_window_open(self, last_inbound_at, now=None):
+        """Можно ли сейчас ответить свободным текстом."""
+        window = self.REPLY_WINDOWS.get(self.provider)
+        if window is None:
+            return True
+        return (
+            bool(last_inbound_at)
+            and (now or timezone.now()) - last_inbound_at <= window
+        )
 
 
 class ChannelDelivery(models.Model):
@@ -81,6 +109,8 @@ class ChannelDelivery(models.Model):
     lease_until = models.DateTimeField(null=True)
     last_error = models.CharField(max_length=120, blank=True)
     sent_at = models.DateTimeField(null=True)
+    # Шаблон WhatsApp вместо свободного текста: {"name", "language", "params"}.
+    template = models.JSONField(null=True, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=["status", "next_attempt_at"])]

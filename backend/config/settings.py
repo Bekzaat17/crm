@@ -137,6 +137,7 @@ CRM_AI = {
 
 # Версия Graph API для WhatsApp Business Cloud API (кабинет Meta → API Setup).
 CRM_WHATSAPP_API_VERSION = os.getenv("CRM_WHATSAPP_API_VERSION", "v23.0")
+CRM_INSTAGRAM_API_VERSION = os.getenv("CRM_INSTAGRAM_API_VERSION", "v23.0")
 
 # Уведомления. Без токена или VAPID-ключей соответствующий канал выключен.
 TELEGRAM_BOT_TOKEN = os.getenv("CRM_TELEGRAM_BOT_TOKEN", "")

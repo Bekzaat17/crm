@@ -7,6 +7,7 @@ import { useMutation } from "@/lib/use-mutation";
 import { useResource } from "@/lib/use-resource";
 import { ErrorAlert, LoadingState } from "@/components/ui/feedback";
 import { fields } from "@/components/ui/form";
+import { ChannelTemplates } from "./channel-templates";
 
 type Provider = ChannelAccount["provider"];
 
@@ -42,6 +43,23 @@ function ConnectForm({
           Токен бота от @BotFather
           <input name="token" required autoComplete="off" />
         </label>
+      ) : provider === "instagram_login" ? (
+        <>
+          <p className="small muted">
+            Нужен профессиональный аккаунт Instagram и приложение Meta с входом
+            через Instagram (разрешение instagram_business_manage_messages).
+          </p>
+          <div className="form-grid">
+            <label>
+              Ключ доступа Instagram
+              <input name="access_token" required autoComplete="off" />
+            </label>
+            <label>
+              Секрет приложения (App secret)
+              <input name="app_secret" required autoComplete="off" />
+            </label>
+          </div>
+        </>
       ) : (
         <>
           <label>
@@ -70,13 +88,18 @@ function ConnectForm({
 function ChannelRow({
   root,
   account,
+  templatesOpen,
+  onToggleTemplates,
   onSaved,
 }: {
   root: string;
   account: ChannelAccount;
+  templatesOpen: boolean;
+  onToggleTemplates: () => void;
   onSaved: () => void;
 }) {
   const { busy, error, run } = useMutation(onSaved);
+  const templated = account.provider === "whatsapp_cloud" && account.is_active;
   return (
     <div
       className={`settings-row channel ${account.is_active ? "" : "archived"}`}
@@ -91,6 +114,15 @@ function ChannelRow({
         {account.last_error && ` · ошибка: ${account.last_error}`}
       </span>
       <div className="row-actions">
+        {templated && (
+          <button
+            className="text-button"
+            aria-expanded={templatesOpen}
+            onClick={onToggleTemplates}
+          >
+            Шаблоны: {account.templates.length}
+          </button>
+        )}
         <button
           className="text-button"
           disabled={busy}
@@ -107,24 +139,31 @@ function ChannelRow({
         </button>
       </div>
       <ErrorAlert message={error} />
+      {templated && templatesOpen && (
+        <ChannelTemplates root={root} account={account} onSaved={onSaved} />
+      )}
     </div>
   );
 }
 
-/** Telegram-бот и WhatsApp Business: клиенты пишут, менеджеры отвечают из CRM. */
+/** Telegram, WhatsApp Business и Instagram Direct: клиенты пишут, менеджеры
+ * отвечают из CRM. */
 export function ChannelSettings({ root }: { root: string }) {
   const channels = useResource<{ items: ChannelAccount[] }>(`${root}/channels`);
   const [provider, setProvider] = useState<Provider | "">("");
   const [created, setCreated] = useState<ChannelAccount | null>(null);
+  // Открытый редактор шаблонов не закрывается после сохранения.
+  const [templatesOf, setTemplatesOf] = useState("");
   return (
     <article className="card sales-section">
       <div className="section-title">
         <h2>Мессенджеры</h2>
       </div>
       <p className="card-intro">
-        Подключите бота Telegram или номер WhatsApp Business: первое сообщение
-        клиента создаёт заявку во «Входящих», а менеджер отвечает прямо из
-        карточки. Ключи хранятся зашифрованными и больше не показываются.
+        Подключите бота Telegram, номер WhatsApp Business или Instagram Direct:
+        первое сообщение клиента создаёт заявку во «Входящих», а менеджер
+        отвечает прямо из карточки. Ключи хранятся зашифрованными и больше не
+        показываются.
       </p>
       <ErrorAlert message={channels.error} onRetry={channels.reload} />
       {!channels.data ? (
@@ -135,6 +174,10 @@ export function ChannelSettings({ root }: { root: string }) {
             key={`${account.id}-${account.version}`}
             root={root}
             account={account}
+            templatesOpen={templatesOf === account.id}
+            onToggleTemplates={() =>
+              setTemplatesOf((open) => (open === account.id ? "" : account.id))
+            }
             onSaved={channels.reload}
           />
         ))
@@ -149,7 +192,10 @@ export function ChannelSettings({ root }: { root: string }) {
             Verify token: <code>{created.verify_token}</code> — сохраните его
             сейчас, он показывается один раз.
           </span>
-          <span>Подпишитесь на поле messages.</span>
+          <span>
+            Подпишитесь на поле messages
+            {created.provider === "instagram_login" && " у объекта Instagram"}.
+          </span>
         </div>
       )}
       <div className="inline-form sales-section">
@@ -164,6 +210,7 @@ export function ChannelSettings({ root }: { root: string }) {
           <option value="">Подключить мессенджер…</option>
           <option value="telegram_bot">Telegram-бот</option>
           <option value="whatsapp_cloud">WhatsApp Business (Cloud API)</option>
+          <option value="instagram_login">Instagram Direct</option>
         </select>
       </div>
       {provider && (

@@ -1,4 +1,4 @@
-"""Официальные каналы переписки компании: Telegram-бот и WhatsApp Business.
+"""Официальные каналы переписки: Telegram-бот, WhatsApp Business, Instagram Direct.
 
 - `providers` — Abstract Factory: набор провайдера (проверка вебхука, разбор
   входящих, отправка, подключение) за одним Protocol;

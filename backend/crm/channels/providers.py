@@ -11,9 +11,7 @@ import json
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-
-from django.utils import timezone
+from datetime import UTC, datetime
 
 from crm.conversations.models import Source
 from crm.core.crypto import decrypt, encrypt
@@ -21,7 +19,7 @@ from crm.core.errors import ApiError
 from crm.core.tokens import digest
 from crm.notifications.telegram import BotApiClient, TelegramError
 
-from .graph import GraphApiClient, GraphError
+from .graph import GraphApiClient, GraphError, InstagramApiClient
 from .models import ChannelAccount
 
 Provider = ChannelAccount.Provider
@@ -51,10 +49,19 @@ def _text(value, limit=MAX_TEXT):
     return value.strip()[:limit] if isinstance(value, str) else ""
 
 
+def _graph_failure(exc: GraphError):
+    retryable = exc.status in (0, 429) or exc.status >= 500
+    return DeliveryError(exc.code, retryable)
+
+
 class ChannelKit(ABC):
     provider: str
     source: str
     label: str
+    # Вебхук настраивается в кабинете Meta: нужен токен проверки подписки.
+    subscription = False
+    # Что сказать менеджеру, когда окно свободного ответа закрыто.
+    closed_window = ""
 
     def __init__(self, account: ChannelAccount, credentials: dict, transport=None):
         self.account = account
@@ -82,9 +89,25 @@ class ChannelKit(ABC):
     def connect(self, webhook_url: str, secret: str):
         """Направить вебхук провайдера в CRM (если провайдер это позволяет)."""
 
+    def send_template(self, chat_id: str, template: dict) -> str:
+        raise DeliveryError("templates_unsupported", retryable=False)
+
     @classmethod
-    def check_reply_window(cls, last_inbound_at):
-        """Можно ли сейчас ответить свободным текстом."""
+    def check_text(cls, text: str):
+        """Ограничения провайдера на ответ свободным текстом."""
+
+
+class MetaKit(ChannelKit):
+    """Каналы Meta: подпись вебхука секретом приложения, подписка в кабинете."""
+
+    subscription = True
+
+    def verify(self, headers, body):
+        signature = headers.get("X-Hub-Signature-256", "")
+        expected = hmac.new(
+            self.credentials["app_secret"].encode(), body, hashlib.sha256
+        ).hexdigest()
+        return hmac.compare_digest(signature, f"sha256={expected}")
 
 
 class TelegramKit(ChannelKit):
@@ -161,10 +184,12 @@ class TelegramKit(ChannelKit):
             raise ApiError("Telegram не принял адрес вебхука. Повторите позже.")
 
 
-class WhatsAppKit(ChannelKit):
+class WhatsAppKit(MetaKit):
     provider, source, label = Provider.WHATSAPP, Source.WHATSAPP, "WhatsApp"
-    # Свободный текст — только в течение суток после сообщения клиента.
-    REPLY_WINDOW = timedelta(hours=24)
+    closed_window = (
+        "Клиент писал больше суток назад: WhatsApp разрешает ответить только "
+        "одобренным шаблоном. Выберите шаблон или позвоните клиенту."
+    )
 
     @classmethod
     def clean_credentials(cls, data):
@@ -185,13 +210,6 @@ class WhatsAppKit(ChannelKit):
 
     def default_transport(self):
         return GraphApiClient(self.credentials["access_token"])
-
-    def verify(self, headers, body):
-        signature = headers.get("X-Hub-Signature-256", "")
-        expected = hmac.new(
-            self.credentials["app_secret"].encode(), body, hashlib.sha256
-        ).hexdigest()
-        return hmac.compare_digest(signature, f"sha256={expected}")
 
     def parse(self, payload):
         items = []
@@ -225,40 +243,138 @@ class WhatsAppKit(ChannelKit):
                     )
         return items
 
+    @staticmethod
+    def _message_id(result):
+        messages = (result or {}).get("messages") or [{}]
+        return _text(messages[0].get("id"), 200)
+
     def send(self, chat_id, text):
         try:
             result = self.transport.send_text(
                 self.credentials["phone_number_id"], chat_id, text
             )
         except GraphError as exc:
-            retryable = exc.status in (0, 429) or exc.status >= 500
-            raise DeliveryError(exc.code, retryable)
-        messages = (result or {}).get("messages") or [{}]
-        return _text(messages[0].get("id"), 200)
+            raise _graph_failure(exc)
+        return self._message_id(result)
+
+    def send_template(self, chat_id, template):
+        try:
+            result = self.transport.send_template(
+                self.credentials["phone_number_id"],
+                chat_id,
+                template["name"],
+                template["language"],
+                template["params"],
+            )
+        except GraphError as exc:
+            raise _graph_failure(exc)
+        return self._message_id(result)
 
     def identify(self):
         # Вебхук WhatsApp администратор указывает в кабинете Meta сам.
         return {"external_id": self.credentials["phone_number_id"], "name": ""}
 
+
+class InstagramKit(MetaKit):
+    """Instagram API с входом через Instagram: Direct профессионального аккаунта.
+
+    Имени собеседника во вебхуке нет — заявка создаётся как «Клиент из
+    Instagram», менеджер уточняет его в карточке.
+    """
+
+    provider, source, label = Provider.INSTAGRAM, Source.INSTAGRAM, "Instagram"
+    MAX_BYTES = 1000
+    closed_window = (
+        "Клиент писал больше суток назад: Instagram разрешает ответить только в "
+        "течение суток после его сообщения. Позвоните клиенту или дождитесь "
+        "нового сообщения."
+    )
+
     @classmethod
-    def check_reply_window(cls, last_inbound_at):
-        if not last_inbound_at or timezone.now() - last_inbound_at > cls.REPLY_WINDOW:
+    def clean_credentials(cls, data):
+        token, secret = (
+            _text(data.get("access_token"), 1000),
+            _text(data.get("app_secret"), 200),
+        )
+        if not token or not secret:
+            raise ApiError("Укажите ключ доступа Instagram и секрет приложения Meta.")
+        return {"access_token": token, "app_secret": secret}
+
+    def default_transport(self):
+        return InstagramApiClient(self.credentials["access_token"])
+
+    def parse(self, payload):
+        if not isinstance(payload, dict) or payload.get("object") != "instagram":
+            return []
+        items = []
+        for entry in payload.get("entry") or []:
+            if str(entry.get("id")) != self.account.external_id:
+                continue
+            for event in entry.get("messaging") or []:
+                message = event.get("message")
+                # Эхо — сообщения самого аккаунта, в том числе ответы из CRM.
+                if not isinstance(message, dict) or message.get("is_echo"):
+                    continue
+                if message.get("is_deleted") or not message.get("mid"):
+                    continue
+                items.append(
+                    Inbound(
+                        chat_id=str((event.get("sender") or {}).get("id", "")),
+                        external_id=_text(message.get("mid"), 200),
+                        name="",
+                        phone="",
+                        text=_text(message.get("text")),
+                        sent_at=datetime.fromtimestamp(
+                            int(event.get("timestamp", 0)) / 1000, UTC
+                        ),
+                        has_attachment=bool(message.get("attachments")),
+                    )
+                )
+        return items
+
+    def send(self, chat_id, text):
+        try:
+            result = self.transport.send_text(chat_id, text)
+        except GraphError as exc:
+            raise _graph_failure(exc)
+        return _text((result or {}).get("message_id"), 200)
+
+    def identify(self):
+        try:
+            me = self.transport.me()
+        except GraphError:
             raise ApiError(
-                "Клиент писал больше суток назад: WhatsApp разрешает ответить "
-                "только шаблоном. Позвоните или напишите с рабочего телефона.",
-                409,
+                "Instagram не принял ключ доступа. Проверьте его в кабинете Meta."
+            )
+        account_id = _text(str(me.get("user_id") or me.get("id") or ""), 120)
+        if not account_id:
+            raise ApiError("Instagram не вернул идентификатор аккаунта.")
+        username = _text(me.get("username"), 120)
+        return {
+            "external_id": account_id,
+            "name": f"@{username}" if username else "",
+        }
+
+    @classmethod
+    def check_text(cls, text):
+        if len(text.encode()) > cls.MAX_BYTES:
+            raise ApiError(
+                "Instagram принимает сообщения до 1000 байт — примерно 500 "
+                "символов кириллицей. Сократите ответ."
             )
 
 
 KITS: dict[str, type[ChannelKit]] = {
-    kit.provider: kit for kit in (TelegramKit, WhatsAppKit)
+    kit.provider: kit for kit in (TelegramKit, WhatsAppKit, InstagramKit)
 }
 
 
 def kit_class(provider) -> type[ChannelKit]:
     kit = KITS.get(provider)
     if kit is None:
-        raise ApiError("Выберите канал: Telegram-бот или WhatsApp Business.")
+        raise ApiError(
+            "Выберите канал: Telegram-бот, WhatsApp Business или Instagram Direct."
+        )
     return kit
 
 

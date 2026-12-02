@@ -17,5 +17,6 @@ def channel_data(account):
         if account.last_event_at
         else "",
         "last_error": account.last_error,
+        "templates": account.templates,
         "version": account.version,
     }

@@ -33,6 +33,7 @@ from crm.sales.selectors import find_lead
 from crm.sales.services import company_branch
 from crm.sales.sources import active_sources, clean_source
 
+from . import templates
 from .models import ChannelAccount, ChannelDelivery
 from .providers import Inbound, kit_class, kit_for, seal
 
@@ -53,14 +54,14 @@ def company_channels(company_id):
 
 @transaction.atomic
 def connect_channel(actor, company_id, data):
-    """Подключить канал; для WhatsApp возвращает токен проверки вебхука."""
+    """Подключить канал; для каналов Meta возвращает токен проверки вебхука."""
     get_membership(actor, company_id, Perm.MANAGE_INTAKE, lock=True)
     if company_channels(company_id).filter(is_active=True).count() >= MAX_CHANNELS:
         raise ApiError(f"Не более {MAX_CHANNELS} каналов.")
     kit = kit_class(data.get("provider"))
     credentials = kit.clean_credentials(data)
     secret = secrets.token_urlsafe(32)
-    if kit is kit_class(ChannelAccount.Provider.WHATSAPP):
+    if kit.subscription:
         credentials["verify_token"] = secret
     source = data.get("source")
     if source is None:
@@ -133,6 +134,10 @@ def update_channel(actor, company_id, account_id, data):
         account.source = clean_source(company_id, data["source"])
     if "branch_id" in data:
         account.branch = company_branch(company_id, data["branch_id"])
+    if "templates" in data:
+        if not account.supports_templates:
+            raise ApiError("Шаблоны сообщений есть только у WhatsApp.")
+        account.templates = templates.clean_templates(data["templates"])
     if "is_active" in data:
         if not isinstance(data["is_active"], bool):
             raise ApiError("Некорректное значение переключателя.")
@@ -155,7 +160,7 @@ def active_account(account_id) -> ChannelAccount:
 
 
 def verify_subscription(account, params):
-    """Проверка вебхука WhatsApp: Meta присылает наш токен и ждёт challenge."""
+    """Проверка вебхука Meta: кабинет присылает наш токен и ждёт challenge."""
     kit = kit_for(account)
     token = kit.credentials.get("verify_token", "")
     if params.get("hub.mode") != "subscribe" or not token:
@@ -247,7 +252,11 @@ def _open_conversation(account, kit, item):
 
 @transaction.atomic
 def reply(actor, company_id, conversation_id, data):
-    """Ответ клиенту из карточки: сообщение сохраняется сразу, уходит очередью."""
+    """Ответ клиенту из карточки: сообщение сохраняется сразу, уходит очередью.
+
+    Свободный текст — пока открыто окно ответа провайдера; шаблон WhatsApp
+    можно отправить в любое время.
+    """
     member = get_membership(actor, company_id)
     conversation = (
         Conversation.objects.select_related("account")
@@ -262,14 +271,7 @@ def reply(actor, company_id, conversation_id, data):
         raise ApiError("Это переписка из расширения: ответьте в мессенджере.", 409)
     if not account.is_active:
         raise ApiError("Канал отключён в настройках компании.", 409)
-    text = clean_text(data.get("text"), "Сообщение", MAX_REPLY)
-    last_inbound = (
-        conversation.messages.filter(direction=Message.Direction.INCOMING)
-        .order_by("-sent_at")
-        .values_list("sent_at", flat=True)
-        .first()
-    )
-    kit_class(account.provider).check_reply_window(last_inbound)
+    template, text = _reply_content(account, conversation, data)
     now = timezone.now()
     message = Message.objects.create(
         conversation=conversation,
@@ -279,8 +281,28 @@ def reply(actor, company_id, conversation_id, data):
         text=text,
         fingerprint=digest(f"out:{uuid.uuid4()}"),
     )
-    ChannelDelivery.objects.create(message=message, account=account)
+    ChannelDelivery.objects.create(message=message, account=account, template=template)
     lead.replied(now)
     lead.save(update_fields=["awaiting_reply_since", "first_response_at", "updated_at"])
     conversation.save(update_fields=["updated_at"])
     return message
+
+
+def _reply_content(account, conversation, data):
+    """(шаблон или None, текст сообщения в переписке)."""
+    if data.get("template") is not None:
+        if not account.supports_templates:
+            raise ApiError("Шаблоны сообщений есть только у WhatsApp.")
+        return templates.fill(account.templates, data["template"])
+    kit = kit_class(account.provider)
+    text = clean_text(data.get("text"), "Сообщение", MAX_REPLY)
+    kit.check_text(text)
+    last_inbound = (
+        conversation.messages.filter(direction=Message.Direction.INCOMING)
+        .order_by("-sent_at")
+        .values_list("sent_at", flat=True)
+        .first()
+    )
+    if not account.reply_window_open(last_inbound):
+        raise ApiError(kit.closed_window, 409)
+    return None, text

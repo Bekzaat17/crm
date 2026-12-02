@@ -67,9 +67,13 @@ def deliver_one(transport=None) -> bool:
         queue.fail(job, "channel_disabled", retryable=False)
         return True
     message = job.message
+    kit = kit_for(account, transport)
+    chat_id = message.conversation.external_id
     try:
-        external_id = kit_for(account, transport).send(
-            message.conversation.external_id, message.text
+        external_id = (
+            kit.send_template(chat_id, job.template)
+            if job.template
+            else kit.send(chat_id, message.text)
         )
     except DeliveryError as exc:
         queue.fail(job, exc.code, exc.retryable, exc.retry_after)

@@ -5,7 +5,9 @@ import { formatDateTime } from "@/lib/format";
 import { useInterval } from "@/lib/use-interval";
 import { useMutation } from "@/lib/use-mutation";
 import { useResource } from "@/lib/use-resource";
+import type { WhatsAppTemplate } from "@/lib/types";
 import { ErrorAlert } from "@/components/ui/feedback";
+import { TemplateReply } from "./template-reply";
 
 type ChatMessage = {
   id: string;
@@ -19,10 +21,13 @@ type ChatMessage = {
 
 type Conversation = {
   id: string;
+  source: string;
   source_label: string;
   title: string;
   channel: string;
   can_reply: boolean;
+  window_open: boolean;
+  templates: WhatsAppTemplate[];
   message_count: number;
   messages: ChatMessage[];
   imports: { created_at: string; created: number; note: string; by: string }[];
@@ -100,6 +105,31 @@ function ReplyBox({
   );
 }
 
+/** Свободный ответ, пока окно открыто; потом — шаблон WhatsApp или подсказка. */
+function Reply(props: {
+  root: string;
+  conversation: Conversation;
+  onSent: () => void;
+}) {
+  const { root, conversation, onSent } = props;
+  if (conversation.window_open) return <ReplyBox {...props} />;
+  if (conversation.templates.length)
+    return (
+      <TemplateReply
+        path={`${root}/conversations/${conversation.id}/reply`}
+        templates={conversation.templates}
+        onSent={onSent}
+      />
+    );
+  return (
+    <p className="small muted reply-closed">
+      {conversation.source === "whatsapp"
+        ? "Клиент писал больше суток назад: WhatsApp разрешает ответить только одобренным шаблоном. Добавьте шаблоны в «Настройки → Приём заявок → Мессенджеры» или позвоните клиенту."
+        : "Клиент писал больше суток назад: ответить в этом канале можно только после его нового сообщения. Позвоните клиенту."}
+    </p>
+  );
+}
+
 /** Переписка обращения: каналы компании с ответом из CRM и импорт из браузера. */
 export function LeadConversations({
   root,
@@ -145,7 +175,7 @@ export function LeadConversations({
             ))}
           </div>
           {conversation.can_reply && (
-            <ReplyBox
+            <Reply
               root={root}
               conversation={conversation}
               onSent={() => {

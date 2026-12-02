@@ -66,13 +66,34 @@ class FakeBot:
 
 class FakeGraph:
     def __init__(self, error=None):
-        self.sent, self.error = [], error
+        self.sent, self.templates, self.error = [], [], error
 
     def send_text(self, phone_number_id, to, text):
         if self.error:
             raise self.error
         self.sent.append((phone_number_id, to, text))
         return {"messages": [{"id": "wamid.reply"}]}
+
+    def send_template(self, phone_number_id, to, name, language, params):
+        self.templates.append((phone_number_id, to, name, language, params))
+        return {"messages": [{"id": "wamid.template"}]}
+
+
+IG_ACCOUNT = "17841400000000001"
+
+
+class FakeInstagram:
+    def __init__(self, token=None, error=None):
+        self.sent, self.error = [], error
+
+    def me(self):
+        if self.error:
+            raise self.error
+        return {"user_id": IG_ACCOUNT, "username": "rehab_test"}
+
+    def send_text(self, to, text):
+        self.sent.append((to, text))
+        return {"recipient_id": to, "message_id": "ig.reply"}
 
 
 def telegram_update(update_id, text="Здравствуйте", chat_id=5001, chat_type="private"):
@@ -121,6 +142,20 @@ class ChannelFixtures(ImportFixtures):
             content_type="application/json",
             **headers,
         )
+
+    def signed(self, payload, secret="synthetic-app-secret"):
+        """Вебхук Meta, подписанный секретом приложения."""
+        body = json.dumps(payload).encode()
+        signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+        return self.site.post(
+            f"/api/channels/{self.account.id}/webhook/",
+            data=body,
+            content_type="application/json",
+            HTTP_X_HUB_SIGNATURE_256=f"sha256={signature}",
+        )
+
+    def reply(self, conversation, **data):
+        return self.post(self.url(f"conversations/{conversation.id}/reply"), data)
 
 
 class TelegramChannelTests(ChannelFixtures):
@@ -331,16 +366,6 @@ class WhatsAppChannelTests(ChannelFixtures):
         self.verify_token = response.json()["verify_token"]
         self.account = ChannelAccount.objects.get()
 
-    def signed(self, payload, secret="synthetic-app-secret"):
-        body = json.dumps(payload).encode()
-        signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-        return self.site.post(
-            f"/api/channels/{self.account.id}/webhook/",
-            data=body,
-            content_type="application/json",
-            HTTP_X_HUB_SIGNATURE_256=f"sha256={signature}",
-        )
-
     def payload(self, phone_number_id="1234567890", sent_at=None, wamid="wamid.1"):
         sent_at = sent_at or timezone.now()
         return {
@@ -428,6 +453,164 @@ class WhatsAppChannelTests(ChannelFixtures):
         self.post(self.url(f"conversations/{conversation.id}/reply"), {"text": "Ответ"})
         worker.deliver_one(FakeGraph(error=GraphError(401, "graph_190")))
         self.assertEqual(ChannelDelivery.objects.get().status, "failed")
+
+    def save_templates(self, templates):
+        self.account.refresh_from_db()
+        return self.post(
+            self.url(f"channels/{self.account.id}"),
+            {"version": self.account.version, "templates": templates},
+        )
+
+    def test_template_reply_after_window(self):
+        template = {
+            "name": "follow_up",
+            "language": "ru",
+            "text": "Здравствуйте, {{1}}! Удобно поговорить {{2}}?",
+        }
+        saved = self.save_templates([template])
+        self.assertEqual(saved.json()["templates"], [template])
+        broken = {**template, "text": "Пропущена {{2}}"}
+        self.assertEqual(self.save_templates([broken]).status_code, 400)
+        self.assertEqual(
+            self.save_templates([{**template, "name": "Bad Name"}]).status_code, 400
+        )
+        self.signed(self.payload(sent_at=timezone.now() - timedelta(hours=25)))
+        conversation = Conversation.objects.get(account=self.account)
+        listed = self.client.get(
+            f"/api/{self.url(f'leads/{conversation.lead_id}/conversations')}/"
+        ).json()["items"][0]
+        self.assertEqual(
+            (listed["window_open"], listed["templates"]), (False, [template])
+        )
+        missing = self.reply(
+            conversation, template={"name": "follow_up", "params": ["Тест"]}
+        )
+        self.assertEqual(missing.status_code, 400)
+        sent = self.reply(
+            conversation,
+            template={"name": "follow_up", "params": ["Тестовый\nОтец", "сегодня"]},
+        )
+        self.assertEqual(sent.status_code, 201, sent.content)
+        self.assertEqual(
+            sent.json()["text"],
+            "Здравствуйте, Тестовый Отец! Удобно поговорить сегодня?",
+        )
+        graph = FakeGraph()
+        worker.deliver_all(graph)
+        self.assertEqual(
+            graph.templates,
+            [
+                (
+                    "1234567890",
+                    "77010000001",
+                    "follow_up",
+                    "ru",
+                    ["Тестовый Отец", "сегодня"],
+                )
+            ],
+        )
+        self.assertEqual(
+            Message.objects.get(direction="out").external_id, "wamid.template"
+        )
+
+
+class InstagramChannelTests(ChannelFixtures):
+    def setUp(self):
+        super().setUp()
+        with patch("crm.channels.providers.InstagramApiClient", FakeInstagram):
+            response = self.post(
+                self.url("channels"),
+                {
+                    "provider": "instagram_login",
+                    "access_token": "synthetic-instagram-token",
+                    "app_secret": "synthetic-app-secret",
+                },
+            )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["name"], "@rehab_test")
+        self.verify_token = response.json()["verify_token"]
+        self.account = ChannelAccount.objects.get()
+
+    def payload(self, mid="ig.1", echo=False, account=IG_ACCOUNT, sent_at=None):
+        stamp = int((sent_at or timezone.now()).timestamp() * 1000)
+        message = {"mid": mid, "text": "Здравствуйте, нужна консультация"}
+        if echo:
+            message["is_echo"] = True
+        return {
+            "object": "instagram",
+            "entry": [
+                {
+                    "id": account,
+                    "time": stamp,
+                    "messaging": [
+                        {
+                            "sender": {"id": "igsid-1"},
+                            "recipient": {"id": account},
+                            "timestamp": stamp,
+                            "message": message,
+                        }
+                    ],
+                }
+            ],
+        }
+
+    def test_message_creates_lead_and_skips_echo(self):
+        self.assertEqual(self.signed(self.payload()).json(), {"accepted": 1})
+        conversation = Conversation.objects.get(account=self.account)
+        self.assertEqual(
+            (conversation.source, conversation.lead.client.name),
+            ("instagram", "Клиент из Instagram"),
+        )
+        echo = self.signed(self.payload(mid="ig.2", echo=True))
+        self.assertEqual(echo.json(), {"accepted": 0})
+        other = self.signed(self.payload(mid="ig.3", account="999"))
+        self.assertEqual(other.json(), {"accepted": 0})
+        self.assertEqual(self.signed(self.payload(), secret="wrong").status_code, 403)
+        url = f"/api/channels/{self.account.id}/webhook/"
+        ok = self.site.get(
+            url,
+            {
+                "hub.mode": "subscribe",
+                "hub.verify_token": self.verify_token,
+                "hub.challenge": "7",
+            },
+        )
+        self.assertEqual(ok.content, b"7")
+
+    def test_reply_limits_window_and_delivery(self):
+        self.signed(self.payload())
+        conversation = Conversation.objects.get(account=self.account)
+        self.assertEqual(self.reply(conversation, text="я" * 501).status_code, 400)
+        self.assertEqual(
+            self.reply(conversation, template={"name": "x"}).status_code, 400
+        )
+        self.assertEqual(self.reply(conversation, text="Перезвоним").status_code, 201)
+        instagram = FakeInstagram()
+        worker.deliver_all(instagram)
+        self.assertEqual(instagram.sent, [("igsid-1", "Перезвоним")])
+        self.assertEqual(Message.objects.get(direction="out").external_id, "ig.reply")
+        Message.objects.filter(direction="in").update(
+            sent_at=timezone.now() - timedelta(hours=25)
+        )
+        self.assertEqual(self.reply(conversation, text="Ответ").status_code, 409)
+
+    def test_bad_token_and_templates_unsupported(self):
+        rejected = FakeInstagram(error=GraphError(401, "graph_190"))
+        with patch("crm.channels.providers.InstagramApiClient", lambda token: rejected):
+            response = self.post(
+                self.url("channels"),
+                {
+                    "provider": "instagram_login",
+                    "access_token": "other-token",
+                    "app_secret": "synthetic-app-secret",
+                },
+            )
+        self.assertEqual(response.status_code, 400)
+        templates = self.post(
+            self.url(f"channels/{self.account.id}"),
+            {"version": self.account.version, "templates": []},
+        )
+        self.assertEqual(templates.status_code, 400)
 
 
 class ExtensionChatTests(ImportFixtures):

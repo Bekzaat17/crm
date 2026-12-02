@@ -303,9 +303,11 @@ export type ScenarioRunRecord = {
   created_at: string;
 };
 
+export type WhatsAppTemplate = { name: string; language: string; text: string };
+
 export type ChannelAccount = {
   id: string;
-  provider: "telegram_bot" | "whatsapp_cloud";
+  provider: "telegram_bot" | "whatsapp_cloud" | "instagram_login";
   provider_label: string;
   name: string;
   external_id: string;
@@ -315,6 +317,7 @@ export type ChannelAccount = {
   webhook_url: string;
   last_event_at: string;
   last_error: string;
+  templates: WhatsAppTemplate[];
   version: number;
   verify_token?: string;
 };
