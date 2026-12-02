@@ -10,21 +10,25 @@ from crm.events.worker import process_one as process_event
 from crm.integrations.delivery import deliver_one
 from crm.notifications.dispatch import dispatch_one
 from crm.notifications.reminders import schedule_reminders
+from crm.retention import purge
 
 REMINDER_INTERVAL = 60
+PURGE_INTERVAL = 24 * 3600
 
 
 class Command(BaseCommand):
     help = (
         "Фоновый исполнитель: события, передачи в RehubPro, очередь "
-        "сообщений, ответы в мессенджеры, напоминания, сценарии и ИИ-помощник. Запускать отдельным процессом под supervisor."
+        "сообщений, ответы в мессенджеры, напоминания, сценарии, ИИ-помощник "
+        "и очистка устаревших записей раз в сутки. Запускать отдельным "
+        "процессом под supervisor."
     )
 
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true")
 
     def handle(self, *args, **options):
-        next_reminders = 0.0
+        next_reminders = next_purge = 0.0
         try:
             while True:
                 close_old_connections()
@@ -32,6 +36,9 @@ class Command(BaseCommand):
                     schedule_reminders()
                     scan_scenarios()
                     next_reminders = time.monotonic() + REMINDER_INTERVAL
+                if time.monotonic() >= next_purge:
+                    purge()
+                    next_purge = time.monotonic() + PURGE_INTERVAL
                 busy = process_event()
                 busy = deliver_one() or busy
                 busy = dispatch_one() or busy
