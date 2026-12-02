@@ -13,6 +13,7 @@ from crm.core.tokens import digest, new_token
 from crm.core.validation import clean_email, clean_text, identifier
 
 from . import audit
+from .branches import find_branch
 from .context import get_membership
 from .emails import invitation_email
 from .models import Branch, Invitation, Membership, Organization
@@ -242,6 +243,22 @@ def change_role(actor, organization_id, membership_id, data):
         target.role = role
         target.save(update_fields=["role"])
         audit.record(organization_id, actor, "membership.role_changed", target.id)
+    return target
+
+
+@transaction.atomic
+def set_member_branch(actor, organization_id, membership_id, data):
+    """Филиал сотрудника: заявки филиала распределяются его сотрудникам."""
+    get_membership(actor, organization_id, Perm.MANAGE_TEAM, lock=True)
+    target = _team_member(organization_id, membership_id)
+    if not target.is_active:
+        raise ApiError("Доступ сотрудника отключён.", 409)
+    raw = data.get("branch_id")
+    branch = find_branch(organization_id, raw, active=True) if raw else None
+    if target.branch_id != (branch.pk if branch else None):
+        target.branch = branch
+        target.save(update_fields=["branch"])
+        audit.record(organization_id, actor, "membership.branch_changed", target.id)
     return target
 
 

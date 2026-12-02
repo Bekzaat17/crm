@@ -1,7 +1,9 @@
 """Распределение новых заявок между менеджерами.
 
 Режим хранится в `DistributionRule`; стратегию по режиму выбирает
-`distributor_for` (Factory). Курсор очереди меняется под блокировкой правила,
+`distributor_for` (Factory). Заявку филиала получают сотрудники этого
+филиала и те, у кого филиал не указан; если таких нет — все участники,
+чтобы заявка не потерялась. Очередь меняется под блокировкой правила,
 поэтому две одновременные заявки не уходят одному менеджеру «по очереди».
 """
 
@@ -18,43 +20,36 @@ from crm.organizations.models import Membership
 from crm.organizations.permissions import Perm
 from crm.sales.models import Lead, PipelineStage
 
-from .models import DistributionRule
+from .models import DistributionRule, DistributionTurn
 
 Mode = DistributionRule.Mode
 MAX_PARTICIPANTS = 100
-
-
-def _rotation(candidates, last_id):
-    """Кандидаты, начиная со следующего после последнего получившего."""
-    ids = [c.pk for c in candidates]
-    start = ids.index(last_id) + 1 if last_id in ids else 0
-    return candidates[start:] + candidates[:start]
+Turns = dict  # id сотрудника → номер его последней выдачи
 
 
 class Distributor(Protocol):
-    def choose(
-        self, candidates: list[Membership], rule: DistributionRule
-    ) -> Membership: ...
+    def choose(self, pool: list[Membership], turns: Turns) -> Membership: ...
 
 
 class RoundRobin:
-    def choose(self, candidates, rule):
-        return _rotation(candidates, rule.last_assignee_id)[0]
+    """Тот, кто дольше всех не получал заявку; новые участники — первыми."""
+
+    def choose(self, pool, turns):
+        return min(pool, key=lambda member: turns.get(member.pk, 0))
 
 
 class LeastLoaded:
     """Меньше всего открытых обращений; при равенстве — по очереди."""
 
-    def choose(self, candidates, rule):
+    def choose(self, pool, turns):
         load = dict(
-            Lead.objects.filter(
-                assignee__in=candidates, stage__kind=PipelineStage.Kind.OPEN
-            )
+            Lead.objects.filter(assignee__in=pool, stage__kind=PipelineStage.Kind.OPEN)
             .values_list("assignee_id")
             .annotate(count=Count("id"))
         )
-        ordered = _rotation(candidates, rule.last_assignee_id)
-        return min(ordered, key=lambda member: load.get(member.pk, 0))
+        return min(
+            pool, key=lambda member: (load.get(member.pk, 0), turns.get(member.pk, 0))
+        )
 
 
 DISTRIBUTORS: dict[str, Distributor] = {
@@ -83,17 +78,27 @@ def candidates(rule):
     )
 
 
-def next_assignee(company_id) -> Membership | None:
+def branch_pool(participants, branch_id):
+    """Сотрудники филиала и без филиала; если таких нет — все участники."""
+    local = [m for m in participants if m.branch_id in (branch_id, None)]
+    return local or participants
+
+
+def next_assignee(company_id, branch_id) -> Membership | None:
     """Следующий ответственный по правилу компании; None — правило не задано
     или некому раздавать, тогда решает вызывающий код."""
     rule = rule_for(company_id, lock=True)
     distributor = distributor_for(rule.mode)
-    pool = candidates(rule) if distributor else []
+    pool = branch_pool(candidates(rule), branch_id) if distributor else []
     if not pool:
         return None
-    chosen = distributor.choose(pool, rule)
-    rule.last_assignee = chosen
-    rule.save(update_fields=["last_assignee"])
+    turns = dict(rule.turns.filter(member__in=pool).values_list("member_id", "number"))
+    chosen = distributor.choose(pool, turns)
+    rule.handed_out += 1
+    rule.save(update_fields=["handed_out"])
+    DistributionTurn.objects.update_or_create(
+        rule=rule, member=chosen, defaults={"number": rule.handed_out}
+    )
     return chosen
 
 

@@ -152,6 +152,40 @@ class BranchTests(TeamFixtures):
         self.assertTrue(Branch.objects.get(pk=self.foreign_branch.pk).is_active)
 
 
+class MemberBranchTests(TeamFixtures):
+    def branch_of(self, member, branch):
+        return self.post(
+            self.url(f"members/{member.id}/branch"),
+            {"branch_id": str(branch.id) if branch else None},
+        )
+
+    def test_assign_and_clear_member_branch(self):
+        city = Branch.objects.create(organization=self.org, name="Второй город")
+        response = self.branch_of(self.member, city)
+        self.assertEqual(response.json()["branch_id"], str(city.id))
+        self.assertTrue(
+            AuditEvent.objects.filter(action="membership.branch_changed").exists()
+        )
+        self.assertEqual(self.branch_of(self.member, None).json()["branch_id"], None)
+        self.member.refresh_from_db()
+        self.assertIsNone(self.member.branch_id)
+
+    def test_foreign_archived_branch_and_access(self):
+        self.assertEqual(
+            self.branch_of(self.member, self.foreign_branch).status_code, 404
+        )
+        archived = Branch.objects.create(
+            organization=self.org, name="Закрытый", is_active=False
+        )
+        self.assertEqual(self.branch_of(self.member, archived).status_code, 404)
+        self.client.force_login(self.manager)
+        self.assertEqual(self.branch_of(self.member, self.branch).status_code, 403)
+
+    def test_inactive_member_is_rejected(self):
+        Membership.objects.filter(pk=self.member.pk).update(is_active=False)
+        self.assertEqual(self.branch_of(self.member, self.branch).status_code, 409)
+
+
 class ContactTests(TeamFixtures):
     def contact(self):
         response = self.post(

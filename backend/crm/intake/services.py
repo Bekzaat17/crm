@@ -128,7 +128,7 @@ def register(
         actor,
         company_id,
         client,
-        assignee=assignee or next_assignee(company_id) or fallback,
+        assignee=assignee or next_assignee(company_id, branch.pk) or fallback,
         branch=branch,
         title=inquiry.title,
         profile={**inquiry.profile, "caller_id": caller.pk if caller else None},

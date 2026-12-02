@@ -32,6 +32,7 @@ export function IntakeSettings() {
         root={root}
         rule={rule.data}
         staff={meta.data.assignees}
+        branches={meta.data.branches}
         onSaved={rule.reload}
       />
       <ChannelSettings root={root} />

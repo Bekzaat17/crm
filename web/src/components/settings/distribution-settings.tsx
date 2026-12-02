@@ -5,17 +5,21 @@ import type { DistributionRule, PipelineMeta } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
 import { ErrorAlert, LoadingState, Notice } from "@/components/ui/feedback";
 
+type Props = {
+  root: string;
+  staff: PipelineMeta["assignees"];
+  branches: PipelineMeta["branches"];
+  onSaved: () => void;
+};
+
 function RuleForm({
   root,
   rule,
   staff,
+  branches,
   onSaved,
-}: {
-  root: string;
-  rule: DistributionRule;
-  staff: PipelineMeta["assignees"];
-  onSaved: () => void;
-}) {
+}: Props & { rule: DistributionRule }) {
+  const branchName = new Map(branches.map((b) => [b.id, b.name]));
   const [mode, setMode] = useState(rule.mode);
   const [chosen, setChosen] = useState(new Set(rule.participants));
   const [saved, setSaved] = useState("");
@@ -69,9 +73,24 @@ function RuleForm({
                 onChange={() => toggle(member.id)}
               />
               {member.name}
+              {branches.length > 1 && (
+                <span className="muted">
+                  {" "}
+                  ·{" "}
+                  {(member.branch_id && branchName.get(member.branch_id)) ||
+                    "все филиалы"}
+                </span>
+              )}
             </label>
           ))}
         </fieldset>
+      )}
+      {mode !== "manual" && branches.length > 1 && (
+        <p className="small muted">
+          Заявку филиала получают его сотрудники и те, у кого филиал не указан.
+          Если таких нет среди выбранных — все выбранные. Филиал сотрудника
+          задаётся в разделе «Команда».
+        </p>
       )}
       <button className="button primary" disabled={busy}>
         Сохранить
@@ -82,16 +101,9 @@ function RuleForm({
 
 /** Распределение заявок с сайта и звонков между менеджерами. */
 export function DistributionSettings({
-  root,
   rule,
-  staff,
-  onSaved,
-}: {
-  root: string;
-  rule: DistributionRule | null;
-  staff: PipelineMeta["assignees"];
-  onSaved: () => void;
-}) {
+  ...props
+}: Props & { rule: DistributionRule | null }) {
   return (
     <article className="card">
       <div className="section-title">
@@ -103,13 +115,7 @@ export function DistributionSettings({
         Отключённые сотрудники пропускаются автоматически.
       </p>
       {rule ? (
-        <RuleForm
-          key={rule.version}
-          root={root}
-          rule={rule}
-          staff={staff}
-          onSaved={onSaved}
-        />
+        <RuleForm key={rule.version} rule={rule} {...props} />
       ) : (
         <LoadingState />
       )}

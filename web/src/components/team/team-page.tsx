@@ -21,6 +21,7 @@ import { PageHeading } from "@/components/ui/page-heading";
 import { useCompany } from "@/components/workspace/company-context";
 import { useSection } from "@/components/workspace/shell";
 import { InviteDialog } from "./invite-dialog";
+import { MemberBranch } from "./member-branch";
 import { OwnershipDialog } from "./ownership-dialog";
 
 type Team = { members: Member[]; invitations: Invitation[] };
@@ -56,6 +57,19 @@ export function TeamPage() {
       await api(`${root}/members/${member.id}/role`, { role });
       setNotice(`${member.name}: роль «${ROLE_LABELS[role]}».`);
     });
+  const changeBranch = (member: Member, branchId: string | null) =>
+    action.run(async () => {
+      await api(`${root}/members/${member.id}/branch`, {
+        branch_id: branchId,
+      });
+      const branch = organization.branches.find((b) => b.id === branchId);
+      setNotice(
+        branch
+          ? `${member.name}: филиал «${branch.name}».`
+          : `${member.name} работает со всеми филиалами.`,
+      );
+    });
+  const showBranches = organization.branches.length > 1;
   const confirmAction = () =>
     confirm &&
     action.run(async () => {
@@ -120,6 +134,7 @@ export function TeamPage() {
                   <tr>
                     <th>Сотрудник</th>
                     <th>Роль</th>
+                    {showBranches && <th>Филиал</th>}
                     <th>Доступ</th>
                     <th>
                       <span className="sr-only">Действия</span>
@@ -165,6 +180,16 @@ export function TeamPage() {
                           m.role_label
                         )}
                       </td>
+                      {showBranches && (
+                        <td>
+                          <MemberBranch
+                            member={m}
+                            branches={organization.branches}
+                            busy={action.busy}
+                            onChange={(id) => void changeBranch(m, id)}
+                          />
+                        </td>
+                      )}
                       <td>
                         <span
                           className={`status ${m.is_active ? "status-active" : "status-muted"}`}

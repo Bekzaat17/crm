@@ -53,6 +53,7 @@ def member_data(m: Membership, viewer: Membership | None = None):
         "role": m.role,
         "role_label": m.get_role_display(),
         "is_active": m.is_active,
+        "branch_id": str(m.branch_id) if m.branch_id else None,
     }
 
 

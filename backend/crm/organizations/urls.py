@@ -21,6 +21,10 @@ urlpatterns = [
         "organizations/<uuid:organization_id>/members/<uuid:membership_id>/role/",
         views.change_role,
     ),
+    path(
+        "organizations/<uuid:organization_id>/members/<uuid:membership_id>/branch/",
+        views.change_branch,
+    ),
     path("organizations/<uuid:organization_id>/ownership/", views.transfer_ownership),
     path("organizations/<uuid:organization_id>/branches/", views.branch_list),
     path(

@@ -13,9 +13,15 @@ from crm.conversations.models import (
 )
 from crm.core.models import RateLimitBucket
 from crm.events.models import DomainEvent, EventDelivery
-from crm.intake.models import DistributionRule, LeadAttribution, WebForm
+from crm.intake.models import (
+    DistributionRule,
+    DistributionTurn,
+    LeadAttribution,
+    WebForm,
+)
 from crm.integrations.models import AdmissionTransfer, DeliveryAttempt, RehubCenter
 from crm.notifications.models import (
+    Notification,
     NotificationPreference,
     OutboundMessage,
     PushSubscription,
@@ -55,6 +61,7 @@ __all__ = [
     "ExtensionToken",
     "ImportBatch",
     "Message",
+    "Notification",
     "NotificationPreference",
     "OutboundMessage",
     "PushSubscription",
@@ -68,6 +75,7 @@ __all__ = [
     "Client",
     "DeliveryAttempt",
     "DistributionRule",
+    "DistributionTurn",
     "FollowUpTask",
     "Invitation",
     "Lead",

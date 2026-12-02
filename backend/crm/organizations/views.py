@@ -120,6 +120,14 @@ def change_role(request, organization_id, membership_id):
 
 
 @endpoint(["POST"], authenticated=True)
+def change_branch(request, organization_id, membership_id):
+    member = services.set_member_branch(
+        request.user, organization_id, membership_id, request.payload
+    )
+    return JsonResponse(member_data(member))
+
+
+@endpoint(["POST"], authenticated=True)
 def transfer_ownership(request, organization_id):
     throttle("ownership-user", str(request.user.pk), 10)
     services.transfer_ownership(request.user, organization_id, request.payload)

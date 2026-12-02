@@ -20,10 +20,8 @@ class DistributionRule(models.Model):
     )
     mode = models.CharField(max_length=20, choices=Mode.choices, default=Mode.MANUAL)
     participants = models.ManyToManyField(Membership, blank=True, related_name="+")
-    # Курсор очереди: следующий после него получает заявку.
-    last_assignee = models.ForeignKey(
-        Membership, null=True, on_delete=models.SET_NULL, related_name="+"
-    )
+    # Сколько заявок роздано: номер очередной выдачи для DistributionTurn.
+    handed_out = models.PositiveBigIntegerField(default=0)
     version = models.PositiveIntegerField(default=1)
 
     class Meta:
@@ -31,6 +29,25 @@ class DistributionRule(models.Model):
             models.CheckConstraint(
                 condition=models.Q(mode__in=["manual", "round_robin", "least_loaded"]),
                 name="crm_valid_distribution_mode",
+            )
+        ]
+
+
+class DistributionTurn(models.Model):
+    """Номер последней выдачи сотруднику. По очереди заявку получает тот,
+    кто дольше всех её не получал, — честно и для общей очереди, и для
+    очереди филиала, где участвует только часть сотрудников."""
+
+    rule = models.ForeignKey(
+        DistributionRule, on_delete=models.CASCADE, related_name="turns"
+    )
+    member = models.ForeignKey(Membership, on_delete=models.CASCADE, related_name="+")
+    number = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["rule", "member"], name="crm_unique_distribution_turn"
             )
         ]
 

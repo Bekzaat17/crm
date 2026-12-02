@@ -139,7 +139,7 @@ export type LeadSource = {
 
 export type PipelineMeta = {
   stages: Stage[];
-  assignees: { id: string; name: string }[];
+  assignees: { id: string; name: string; branch_id: string | null }[];
   branches: { id: string; name: string }[];
   sources: string[];
   addictions: Choice[];
@@ -183,6 +183,7 @@ export type Member = {
   role_label: string;
   is_active: boolean;
   manageable: boolean;
+  branch_id: string | null;
 };
 
 export type Invitation = {

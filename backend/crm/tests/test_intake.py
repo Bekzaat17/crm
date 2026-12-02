@@ -279,6 +279,40 @@ class DistributionTests(IntakeFixtures):
         self.assertEqual(self.inquiry(assignee="auto").assignee, self.second)
 
 
+class BranchDistributionTests(IntakeFixtures):
+    def setUp(self):
+        super().setUp()
+        self.city = Branch.objects.create(organization=self.org, name="Второй город")
+        self.third = Membership.objects.create(
+            user=User.objects.create_user(
+                email="third@sales.test", name="Третий", password="Sales-River-5748!"
+            ),
+            organization=self.org,
+            role="manager",
+            branch=self.city,
+        )
+
+    def auto(self, branch):
+        return self.inquiry(assignee="auto", branch_id=str(branch.id)).assignee
+
+    def test_branch_leads_go_to_branch_staff_and_unassigned(self):
+        Membership.objects.filter(pk=self.second.pk).update(branch=self.branch)
+        self.use_rule("round_robin", self.member, self.second, self.third)
+        # Второй город: сотрудник филиала и менеджер без филиала, по очереди.
+        self.assertEqual(
+            [self.auto(self.city) for _ in range(3)],
+            [self.member, self.third, self.member],
+        )
+        # Основной филиал: «Третий» из другого города не участвует.
+        main = [self.auto(self.branch) for _ in range(3)]
+        self.assertEqual(main, [self.second, self.member, self.second])
+
+    def test_branch_without_staff_falls_back_to_all(self):
+        Membership.objects.filter(pk=self.member.pk).update(branch=self.branch)
+        self.use_rule("round_robin", self.member)
+        self.assertEqual(self.auto(self.city), self.member)
+
+
 class WebFormTests(IntakeFixtures):
     def setUp(self):
         super().setUp()

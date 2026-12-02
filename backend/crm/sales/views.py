@@ -42,7 +42,11 @@ def metadata(request, organization_id):
         {
             "stages": [stage_data(s) for s in pipeline.active_stages(organization_id)],
             "assignees": [
-                dict(id=str(x.id), name=x.user.name)
+                dict(
+                    id=str(x.id),
+                    name=x.user.name,
+                    branch_id=str(x.branch_id) if x.branch_id else None,
+                )
                 for x in staff.order_by("user__name")
             ],
             "branches": [
