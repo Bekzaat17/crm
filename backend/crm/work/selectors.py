@@ -25,10 +25,13 @@ def find_task(member, task_id, lock=False):
     return task
 
 
+def of_kind(queryset, kind):
+    """Задачи одного вида; пусто — все виды."""
+    return queryset.filter(kind=policy_for(kind).kind) if kind else queryset
+
+
 def filtered_tasks(member, status, kind=""):
-    queryset = tasks_for(member)
-    if kind:
-        queryset = queryset.filter(kind=policy_for(kind).kind)
+    queryset = of_kind(tasks_for(member), kind)
     now = timezone.now()
     tomorrow = timezone.make_aware(
         datetime.combine(timezone.localdate() + timedelta(days=1), time.min)

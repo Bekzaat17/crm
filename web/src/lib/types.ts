@@ -174,6 +174,12 @@ export type Task = {
   version: number;
 };
 
+export type TaskWeek = {
+  start: string;
+  days: { date: string; items: Task[] }[];
+  truncated: boolean;
+};
+
 export type Member = {
   id: string;
   user_id: string;

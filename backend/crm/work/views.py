@@ -7,6 +7,7 @@ from crm.organizations.context import get_membership
 from crm.sales.selectors import leads_for
 from crm.sales.serializers import lead_data
 
+from .calendar import week
 from .my_day import my_day
 from .selectors import filtered_tasks, open_leads, sales_summary
 from .serializers import task_data
@@ -55,6 +56,14 @@ def contacts_due(request, organization_id):
     rows, total, more = page(queryset, request.GET.get("page", "1"))
     return JsonResponse(
         {"items": [lead_data(lead) for lead in rows], "total": total, "has_more": more}
+    )
+
+
+@endpoint(["GET"], authenticated=True)
+def calendar(request, organization_id):
+    member = get_membership(request.user, organization_id)
+    return JsonResponse(
+        week(member, request.GET.get("start", ""), request.GET.get("kind", ""))
     )
 
 

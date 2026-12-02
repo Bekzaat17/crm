@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.utils import timezone
 
@@ -169,3 +169,47 @@ class WorkTests(SalesFixtures):
             ).status_code,
             400,
         )
+
+
+class CalendarTests(SalesFixtures):
+    MONDAY = date(2026, 12, 7)
+
+    def calendar(self, **params):
+        return self.client.get(f"/api/{self.url('calendar')}/", params)
+
+    def task(self, lead, kind, day, hour, minute=0):
+        return FollowUpTask.objects.create(
+            lead=lead,
+            created_by=self.owner,
+            kind=kind,
+            title="Тест",
+            due_at=timezone.make_aware(
+                datetime.combine(self.MONDAY + timedelta(days=day), time(hour, minute))
+            ),
+        )
+
+    def test_week_groups_tasks_by_local_day(self):
+        lead = self.lead()
+        late = self.task(lead, "visit", 2, 23, 30)
+        self.task(lead, "call", 0, 9)
+        self.task(lead, "visit", 7, 10)  # следующая неделя
+        data = self.calendar(start="2026-12-10", kind="visit").json()
+        self.assertEqual(data["start"], "2026-12-07")
+        self.assertEqual([d["date"] for d in data["days"]][-1], "2026-12-13")
+        by_day = {d["date"]: [t["id"] for t in d["items"]] for d in data["days"]}
+        self.assertEqual(by_day["2026-12-09"], [str(late.id)])
+        self.assertEqual(sum(map(len, by_day.values())), 1)
+        everything = self.calendar(start="2026-12-07").json()
+        self.assertEqual(sum(len(d["items"]) for d in everything["days"]), 2)
+        self.assertFalse(everything["truncated"])
+
+    def test_scope_and_validation(self):
+        self.task(self.lead(assignee_id=str(self.owner_member.id)), "visit", 1, 10)
+        self.client.force_login(self.manager)
+        data = self.calendar(start="2026-12-07").json()
+        self.assertEqual(sum(len(d["items"]) for d in data["days"]), 0)
+        self.assertEqual(self.calendar(start="07.12.2026").status_code, 400)
+        self.assertEqual(self.calendar(start="9999-12-31").status_code, 400)
+        self.assertEqual(self.calendar(kind="party").status_code, 400)
+        foreign = self.client.get(f"/api/organizations/{self.foreign.id}/calendar/")
+        self.assertEqual(foreign.status_code, 404)
