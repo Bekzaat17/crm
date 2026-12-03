@@ -1,5 +1,6 @@
 """Преобразование и проверка входных полей. Не зависит от моделей."""
 
+from datetime import date
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
@@ -71,6 +72,17 @@ def unique_name(name, existing, message):
     if any(other.casefold() == name.casefold() for other in existing):
         raise ApiError(message, 409)
     return name
+
+
+def calendar_date(value, message):
+    """Дата ГГГГ-ММ-ДД в разумных пределах, иначе ApiError(message)."""
+    try:
+        parsed = date.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        parsed = None
+    if parsed is None or not 1900 <= parsed.year <= 2100:
+        raise ApiError(message)
+    return parsed
 
 
 def aware_datetime(value, message):

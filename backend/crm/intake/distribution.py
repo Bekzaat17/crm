@@ -96,8 +96,12 @@ def next_assignee(company_id, branch_id) -> Membership | None:
     chosen = distributor.choose(pool, turns)
     rule.handed_out += 1
     rule.save(update_fields=["handed_out"])
-    DistributionTurn.objects.update_or_create(
-        rule=rule, member=chosen, defaults={"number": rule.handed_out}
+    # Один upsert вместо SELECT и UPDATE/INSERT: всё и так под блокировкой правила.
+    DistributionTurn.objects.bulk_create(
+        [DistributionTurn(rule=rule, member=chosen, number=rule.handed_out)],
+        update_conflicts=True,
+        unique_fields=["rule", "member"],
+        update_fields=["number"],
     )
     return chosen
 

@@ -112,7 +112,7 @@ class WorkTests(SalesFixtures):
 
     def test_foreign_company_endpoints_are_hidden(self):
         self.client.force_login(self.manager)
-        for endpoint in ("tasks", "summary", "contacts-due"):
+        for endpoint in ("tasks", "contacts-due", "my-day", "calendar"):
             self.assertEqual(
                 self.client.get(
                     f"/api/organizations/{self.foreign.id}/{endpoint}/"
@@ -120,7 +120,7 @@ class WorkTests(SalesFixtures):
                 404,
             )
 
-    def test_summary_and_due_contacts_obey_visibility(self):
+    def test_due_contacts_obey_visibility(self):
         lead = self.lead()
         self.task(lead)
         sales.update_lead(
@@ -133,10 +133,8 @@ class WorkTests(SalesFixtures):
             },
         )
         self.client.force_login(self.manager)
-        data = self.client.get("/api/" + self.url("summary") + "/").json()
-        self.assertEqual(data["leads"], 1)
-        self.assertEqual(data["overdue_tasks"], 1)
-        self.assertEqual(data["contacts_due"], 1)
+        overdue = self.client.get("/api/" + self.url("tasks") + "/?status=overdue")
+        self.assertEqual(overdue.json()["total"], 1)
         for _ in range(2):
             self.assertEqual(
                 self.client.get("/api/" + self.url("contacts-due") + "/").json()[

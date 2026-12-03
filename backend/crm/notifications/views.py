@@ -5,8 +5,8 @@ from crm.core.throttle import throttle
 from crm.organizations.context import get_membership
 
 from . import services, telegram_link
+from .selectors import FEED_SIZE, feed_for
 from .serializers import notification_data, notification_state
-from .services import FEED_SIZE, inbox_feed
 
 
 @endpoint(["GET", "POST"], authenticated=True)
@@ -44,12 +44,12 @@ def push_unsubscribe(request):
 
 @endpoint(["GET"], authenticated=True)
 def feed(request, organization_id):
-    """Уведомления сотрудника в этой компании и число непрочитанных."""
-    get_membership(request.user, organization_id)
-    mine = inbox_feed(request.user, organization_id)
+    """Число непрочитанных и, кроме ?items=0, последние уведомления."""
+    mine = feed_for(get_membership(request.user, organization_id))
+    items = [] if request.GET.get("items") == "0" else mine[:FEED_SIZE]
     return JsonResponse(
         {
-            "items": [notification_data(n) for n in mine[:FEED_SIZE]],
+            "items": [notification_data(n) for n in items],
             "unread": mine.filter(read_at__isnull=True).count(),
         }
     )
@@ -57,6 +57,5 @@ def feed(request, organization_id):
 
 @endpoint(["POST"], authenticated=True)
 def mark_read(request, organization_id):
-    get_membership(request.user, organization_id)
     marked = services.mark_read(request.user, organization_id, request.payload)
     return JsonResponse({"marked": marked})

@@ -22,6 +22,10 @@ def client_data(c, detail=False):
     return data
 
 
+# Связи, которые читает lead_data: выборки для списков подгружают их сразу.
+LEAD_RELATED = ("client", "assignee__user", "stage", "caller", "referrer")
+
+
 def lead_data(lead):
     return dict(
         id=str(lead.id),
@@ -91,3 +95,20 @@ def source_data(source):
 def choices_data(choices):
     """Перечень для выпадающего списка без пустого значения «Не указано»."""
     return [dict(value=value, label=label) for value, label in choices if value]
+
+
+def search_result(client, leads):
+    """Карточка в глобальном поиске с последними обращениями."""
+    return {
+        "id": str(client.id),
+        "name": client.name,
+        "phone": client.phone,
+        "leads": [
+            {
+                "id": str(lead["id"]),
+                "title": lead["title"],
+                "stage": lead["stage__name"],
+            }
+            for lead in leads
+        ],
+    }

@@ -1,3 +1,4 @@
+import { parseDay } from "@/lib/format";
 import type { Bucket } from "./types";
 
 const day = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short" });
@@ -6,14 +7,6 @@ const monthLong = new Intl.DateTimeFormat("ru", {
   month: "long",
   year: "numeric",
 });
-
-/** Дата ГГГГ-ММ-ДД без сдвига часового пояса. */
-export const parseDay = (value: string) => {
-  const [y, m, d] = value.split("-").map(Number);
-  return new Date(y, m - 1, d);
-};
-
-export const toDay = (date: Date) => date.toLocaleDateString("en-CA");
 
 export function bucketLabel(start: string, bucket: Bucket, long = false) {
   const date = parseDay(start);

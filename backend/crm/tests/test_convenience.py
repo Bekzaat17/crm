@@ -47,6 +47,10 @@ class NotificationCenterTests(SalesFixtures):
         worker.process_all()
         self.client.force_login(self.manager)
         self.assertEqual(self.feed(self.foreign).status_code, 404)
+        counter = self.client.get(
+            f"/api/organizations/{self.org.id}/notifications/feed/", {"items": "0"}
+        ).json()
+        self.assertEqual(counter, {"items": [], "unread": 1})
         bad = self.post(
             f"organizations/{self.org.id}/notifications/feed/read", {"ids": "all"}
         )

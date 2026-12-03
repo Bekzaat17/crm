@@ -14,7 +14,6 @@ from django.utils import timezone
 
 from crm.aftercare.models import AftercareCase, AftercareCheckin
 from crm.intake.models import LeadAttribution
-from crm.organizations.models import Membership
 from crm.sales.models import Addiction, PipelineStage
 from crm.work.models import FollowUpTask
 
@@ -154,7 +153,7 @@ class TimeToAdmission(Section):
             (change["at"] - change["created_at"]).total_seconds() / 86400
             for change in ctx.admitted
         ]
-        return {"median_days": median_or_none(days, 1), "admitted": len(days)}
+        return {"median_days": median_or_none(days, 1)}
 
 
 class Sources(Section):
@@ -166,21 +165,27 @@ class Sources(Section):
         created = Counter(clean(lead["source"], NO_SOURCE) for lead in ctx.created)
         admitted = Counter(clean(c["source"], NO_SOURCE) for c in ctx.admitted)
         refused = Counter(clean(c["source"], NO_SOURCE) for c in ctx.refused)
-        named = {name for name, _ in top(created + admitted) if name != OTHER}
-        rows = []
-        for name, _ in top(created + admitted):
-            pick = (
-                (lambda n: n not in named) if name == OTHER else (lambda n: n == name)
-            )
-            row = {
+        ordered = [name for name, _ in top(created + admitted)]
+        named = set(ordered) - {OTHER}
+
+        def grouped(counter):
+            """Источники вне первых TOP сливаются в «Другие»."""
+            result = Counter()
+            for name, count in counter.items():
+                result[name if name in named else OTHER] += count
+            return result
+
+        created, admitted, refused = map(grouped, (created, admitted, refused))
+        return [
+            {
                 "name": name,
-                "created": sum(v for n, v in created.items() if pick(n)),
-                "admitted": sum(v for n, v in admitted.items() if pick(n)),
-                "refused": sum(v for n, v in refused.items() if pick(n)),
+                "created": created[name],
+                "admitted": admitted[name],
+                "refused": refused[name],
+                "conversion": rate(admitted[name], created[name]),
             }
-            row["conversion"] = rate(row["admitted"], row["created"])
-            rows.append(row)
-        return rows
+            for name in ordered
+        ]
 
 
 class Campaigns(Section):
@@ -190,7 +195,7 @@ class Campaigns(Section):
 
     def build(self, ctx):
         attributions = LeadAttribution.objects.filter(
-            lead_id__in=ctx.created_ids
+            lead__in=ctx.cohort.values("id")
         ).values_list("lead_id", "utm_source", "utm_campaign")
         created, admitted = Counter(), Counter()
         for lead_id, source, campaign in attributions:
@@ -310,9 +315,6 @@ class Team(Section):
             .annotate(n=Count("id"))
         )
         involved = set(created) | set(admitted) | set(refused) | set(overdue)
-        members = Membership.objects.select_related("user").filter(
-            organization_id=ctx.company_id
-        )
         rows = [
             {
                 "id": str(m.pk),
@@ -324,7 +326,7 @@ class Team(Section):
                 "response_minutes": median_or_none(responses[m.pk]),
                 "overdue_tasks": overdue.get(m.pk, 0),
             }
-            for m in members
+            for m in ctx.members
             if m.is_active or m.pk in involved
         ]
         return sorted(rows, key=lambda r: (-r["admitted"], -r["created"], r["name"]))
@@ -336,11 +338,12 @@ class Assignees(Section):
     def build(self, ctx):
         if not ctx.see_all:
             return []
-        members = Membership.objects.select_related("user").filter(
-            organization_id=ctx.company_id, is_active=True
-        )
         return sorted(
-            ({"id": str(m.pk), "name": m.user.name} for m in members),
+            (
+                {"id": str(m.pk), "name": m.user.name}
+                for m in ctx.members
+                if m.is_active
+            ),
             key=lambda m: m["name"].casefold(),
         )
 

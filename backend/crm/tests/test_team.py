@@ -1,12 +1,15 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Barrier
 from unittest import skipUnless
 
 from django.db import close_old_connections, connection, connections
-from django.test import TransactionTestCase
+from django.test import SimpleTestCase, TransactionTestCase
 
 from crm.core.errors import ApiError
 from crm.models import AuditEvent, Branch, Membership, Organization, User
+from crm.organizations import audit
 from crm.organizations.services import transfer_ownership
 from crm.tests.test_sales import SalesFixtures
 
@@ -267,3 +270,18 @@ class OwnershipConcurrencyTests(TransactionTestCase):
         self.assertEqual(
             Membership.objects.filter(organization=org, role="owner").count(), 1
         )
+
+
+class AuditLabelTests(SimpleTestCase):
+    def test_every_recorded_action_has_a_russian_label(self):
+        """Каждое действие, которое пишется в журнал, подписано по-русски."""
+        root = Path(__file__).resolve().parents[1]
+        call = re.compile(r"audit\.record\((.*?)\)\n", re.S)
+        actions = set()
+        for path in root.rglob("*.py"):
+            if "tests" in path.parts:
+                continue
+            for args in call.findall(path.read_text()):
+                actions |= set(re.findall(r'"([a-z_]+\.[a-z_]+)"', args))
+        self.assertGreater(len(actions), 30)
+        self.assertEqual(actions - set(audit.LABELS), set())

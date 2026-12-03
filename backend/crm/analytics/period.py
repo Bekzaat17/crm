@@ -8,6 +8,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from crm.core.errors import ApiError
+from crm.core.validation import calendar_date
 
 MAX_DAYS = 731
 DEFAULT_DAYS = 30
@@ -70,10 +71,7 @@ def _zone(value):
 
 
 def _date(value, label):
-    try:
-        return date.fromisoformat(value)
-    except (TypeError, ValueError):
-        raise ApiError(f"Укажите {label} в формате ГГГГ-ММ-ДД.")
+    return calendar_date(value, f"Укажите {label} в формате ГГГГ-ММ-ДД.")
 
 
 def parse_period(query):

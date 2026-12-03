@@ -99,7 +99,7 @@ function ChannelRow({
   onSaved: () => void;
 }) {
   const { busy, error, run } = useMutation(onSaved);
-  const templated = account.provider === "whatsapp_cloud" && account.is_active;
+  const templated = account.supports_templates && account.is_active;
   return (
     <div
       className={`settings-row channel ${account.is_active ? "" : "archived"}`}

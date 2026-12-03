@@ -11,7 +11,9 @@ import json
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+
+from django.utils import timezone
 
 from crm.conversations.models import Source
 from crm.core.crypto import decrypt, encrypt
@@ -55,13 +57,23 @@ def _graph_failure(exc: GraphError):
 
 
 class ChannelKit(ABC):
+    """Семейство операций провайдера и его правила.
+
+    Правила (окно ответа, шаблоны, подписка) — атрибуты класса: их читают
+    сервисы и сериализаторы через `kit_class` без ключей провайдера.
+    """
+
     provider: str
     source: str
     label: str
     # Вебхук настраивается в кабинете Meta: нужен токен проверки подписки.
     subscription = False
+    # Сколько после сообщения клиента разрешён свободный текст; None — всегда.
+    reply_window: timedelta | None = None
     # Что сказать менеджеру, когда окно свободного ответа закрыто.
     closed_window = ""
+    # Можно ли ответить одобренным шаблоном, когда окно закрыто.
+    supports_templates = False
 
     def __init__(self, account: ChannelAccount, credentials: dict, transport=None):
         self.account = account
@@ -96,11 +108,22 @@ class ChannelKit(ABC):
     def check_text(cls, text: str):
         """Ограничения провайдера на ответ свободным текстом."""
 
+    @classmethod
+    def window_open(cls, last_inbound_at, now=None) -> bool:
+        """Можно ли сейчас ответить свободным текстом."""
+        if cls.reply_window is None:
+            return True
+        return bool(last_inbound_at) and (
+            (now or timezone.now()) - last_inbound_at <= cls.reply_window
+        )
+
 
 class MetaKit(ChannelKit):
-    """Каналы Meta: подпись вебхука секретом приложения, подписка в кабинете."""
+    """Каналы Meta: подпись вебхука секретом приложения, подписка в кабинете,
+    свободный ответ — только в течение суток после сообщения клиента."""
 
     subscription = True
+    reply_window = timedelta(hours=24)
 
     def verify(self, headers, body):
         signature = headers.get("X-Hub-Signature-256", "")
@@ -186,9 +209,11 @@ class TelegramKit(ChannelKit):
 
 class WhatsAppKit(MetaKit):
     provider, source, label = Provider.WHATSAPP, Source.WHATSAPP, "WhatsApp"
+    supports_templates = True
     closed_window = (
         "Клиент писал больше суток назад: WhatsApp разрешает ответить только "
-        "одобренным шаблоном. Выберите шаблон или позвоните клиенту."
+        "одобренным шаблоном (их добавляют в настройках канала). Или позвоните "
+        "клиенту."
     )
 
     @classmethod

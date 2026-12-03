@@ -16,18 +16,19 @@ from .selectors import (
     digits_filter,
     find_client,
     find_lead,
+    global_search,
     leads_for,
     search_clients,
 )
 from .serializers import (
+    LEAD_RELATED,
     choices_data,
     client_data,
     lead_data,
+    search_result,
     source_data,
     stage_data,
 )
-
-LEAD_RELATED = ("client", "assignee__user", "stage", "caller", "referrer")
 
 
 @endpoint(["GET"], authenticated=True)
@@ -281,10 +282,6 @@ def log_call(request, organization_id, lead_id):
     return JsonResponse(lead_data(lead), status=201)
 
 
-SEARCH_CLIENTS = 8
-SEARCH_LEADS_PER_CLIENT = 3
-
-
 @endpoint(["GET"], authenticated=True)
 def search(request, organization_id):
     """Глобальный поиск: карточки по ФИО и телефону с их обращениями."""
@@ -292,34 +289,11 @@ def search(request, organization_id):
     query = request.GET.get("q", "").strip()
     if len(query) < 2:
         return JsonResponse({"items": []})
-    clients = list(search_clients(member, query).order_by("name")[:SEARCH_CLIENTS])
-    leads = (
-        leads_for(member)
-        .filter(client__in=clients)
-        .select_related("stage")
-        .order_by("-updated_at")
-    )
-    by_client = {client.pk: [] for client in clients}
-    for lead in leads:
-        if len(by_client[lead.client_id]) < SEARCH_LEADS_PER_CLIENT:
-            by_client[lead.client_id].append(
-                {
-                    "id": str(lead.id),
-                    "title": lead.title,
-                    "stage": lead.stage.name,
-                    "stage_kind": lead.stage.kind,
-                }
-            )
     return JsonResponse(
         {
             "items": [
-                {
-                    "id": str(c.id),
-                    "name": c.name,
-                    "phone": c.phone,
-                    "leads": by_client[c.pk],
-                }
-                for c in clients
+                search_result(client, leads)
+                for client, leads in global_search(member, query)
             ]
         }
     )

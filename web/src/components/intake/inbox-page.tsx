@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { formatElapsed } from "@/lib/format";
+import { callerLabel } from "@/lib/lead";
 import type { LeadRecord, PipelineMeta } from "@/lib/types";
 import { useInterval } from "@/lib/use-interval";
 import { usePagedList } from "@/lib/use-paged-list";
@@ -25,9 +26,7 @@ function InboxItem({
   href: string;
   onLogged: () => void;
 }) {
-  const who = lead.caller_name
-    ? `${lead.caller_relationship}: ${lead.caller_name}`
-    : lead.client_name;
+  const who = callerLabel(lead);
   return (
     <article className={`card inbox-item ${lead.urgent ? "inbox-urgent" : ""}`}>
       <header>

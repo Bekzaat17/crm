@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, MapPin, Users } from "lucide-react";
-import { todayInput } from "@/lib/format";
+import { parseDay, toDay, todayInput } from "@/lib/format";
 import type { Task, TaskWeek } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 import { ErrorAlert, LoadingState } from "@/components/ui/feedback";
@@ -17,16 +17,10 @@ const clock = new Intl.DateTimeFormat("ru", {
   minute: "2-digit",
 });
 
-/** Дата ГГГГ-ММ-ДД без сдвига часового пояса. */
-function localDate(value: string) {
-  const [y, m, d] = value.split("-").map(Number);
-  return new Date(y, m - 1, d);
-}
-
 function shiftWeek(start: string, weeks: number) {
-  const day = localDate(start);
+  const day = parseDay(start);
   day.setDate(day.getDate() + weeks * 7);
-  return day.toLocaleDateString("en-CA");
+  return toDay(day);
 }
 
 function taskState(task: Task) {
@@ -110,8 +104,8 @@ export function TaskCalendar({
         </button>
         {data && (
           <strong>
-            {dayTitle.format(localDate(data.days[0].date))} —{" "}
-            {dayTitle.format(localDate(data.days[6].date))}
+            {dayTitle.format(parseDay(data.days[0].date))} —{" "}
+            {dayTitle.format(parseDay(data.days[6].date))}
           </strong>
         )}
       </div>
@@ -125,7 +119,7 @@ export function TaskCalendar({
               key={day.date}
               className={`week-day ${day.date === today ? "week-today" : ""}`}
             >
-              <h3>{dayTitle.format(localDate(day.date))}</h3>
+              <h3>{dayTitle.format(parseDay(day.date))}</h3>
               {day.items.length ? (
                 day.items.map((task) => (
                   <WeekTask
@@ -144,8 +138,8 @@ export function TaskCalendar({
       )}
       {data?.truncated && (
         <p className="small muted">
-          Показаны первые 300 задач недели. Выберите вид задачи, чтобы увидеть
-          остальные.
+          Показаны первые {data.limit} задач недели. Выберите вид задачи, чтобы
+          увидеть остальные.
         </p>
       )}
     </>

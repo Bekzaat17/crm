@@ -14,7 +14,7 @@ from crm.sales.models import Lead, PipelineStage
 from crm.work.models import FollowUpTask
 
 from .models import ReminderDispatch
-from .services import notify
+from .services import enabled_channels, notify
 
 # Старые просрочки не рассылаются при первом запуске или после простоя.
 WINDOW = timedelta(hours=24)
@@ -24,7 +24,7 @@ TEXTS = {
 }
 
 
-def _remind(kind, object_id, due_at, user, lead):
+def _remind(kind, object_id, due_at, user, lead, channels):
     try:
         with transaction.atomic():
             ReminderDispatch.objects.create(
@@ -37,6 +37,7 @@ def _remind(kind, object_id, due_at, user, lead):
                 dedup_key=f"reminder:{kind}:{object_id}:{due_at.isoformat()}:{user.pk}",
                 text=TEXTS[kind],
                 url=f"/c/{lead.organization_id}/leads/{lead.id}",
+                channels=channels,
             )
     except IntegrityError:
         return 0  # уже поставлено другим исполнителем
@@ -59,6 +60,14 @@ def schedule_reminders(now=None):
     now = now or timezone.now()
     since = now - WINDOW
     created = 0
+    known = {}
+
+    def channels(user):
+        # Каналы пользователя проверяются один раз за проход, а не на каждый срок.
+        if user.pk not in known:
+            known[user.pk] = enabled_channels(user)
+        return known[user.pk]
+
     tasks = (
         FollowUpTask.objects.filter(
             completed_at__isnull=True,
@@ -71,7 +80,9 @@ def schedule_reminders(now=None):
     )
     for task in tasks:
         user = task.lead.assignee.user
-        created += _remind("task", task.id, task.due_at, user, task.lead)
+        created += _remind(
+            "task", task.id, task.due_at, user, task.lead, channels(user)
+        )
     leads = (
         Lead.objects.filter(
             next_contact_at__lte=now,
@@ -84,5 +95,7 @@ def schedule_reminders(now=None):
     )
     for lead in leads:
         user = lead.assignee.user
-        created += _remind("contact", lead.id, lead.next_contact_at, user, lead)
+        created += _remind(
+            "contact", lead.id, lead.next_contact_at, user, lead, channels(user)
+        )
     return created

@@ -20,8 +20,8 @@ class Command(BaseCommand):
     help = (
         "Фоновый исполнитель: события, передачи в RehubPro, очередь "
         "сообщений, ответы в мессенджеры, напоминания, сценарии, ИИ-помощник "
-        "и очистка устаревших записей раз в сутки. Запускать отдельным "
-        "процессом под supervisor."
+        "и очистка устаревших записей раз в сутки (кроме --once). Запускать "
+        "отдельным процессом под supervisor."
     )
 
     def add_arguments(self, parser):
@@ -36,7 +36,9 @@ class Command(BaseCommand):
                     schedule_reminders()
                     scan_scenarios()
                     next_reminders = time.monotonic() + REMINDER_INTERVAL
-                if time.monotonic() >= next_purge:
+                # Один проход (--once, например по cron) не чистит: для этого
+                # есть purge_expired, иначе очистка шла бы при каждом запуске.
+                if not options["once"] and time.monotonic() >= next_purge:
                     purge()
                     next_purge = time.monotonic() + PURGE_INTERVAL
                 busy = process_event()

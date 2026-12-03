@@ -37,7 +37,7 @@ export type Report = {
     within_target: number | null;
     target_minutes: number;
   };
-  time_to_admission: { median_days: number | null; admitted: number };
+  time_to_admission: { median_days: number | null };
   series: SeriesPoint[];
   funnel: FunnelStep[];
   sources: ConversionRow[];

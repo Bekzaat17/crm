@@ -7,7 +7,6 @@
 import http.client
 import json
 import ssl
-from typing import Protocol
 
 from django.conf import settings
 
@@ -16,20 +15,6 @@ class GraphError(Exception):
     def __init__(self, status=0, code="network_error"):
         super().__init__(code)
         self.status, self.code = status, code
-
-
-class WhatsAppTransport(Protocol):
-    def send_text(self, phone_number_id: str, to: str, text: str) -> dict: ...
-
-    def send_template(
-        self, phone_number_id: str, to: str, name: str, language: str, params: list
-    ) -> dict: ...
-
-
-class InstagramTransport(Protocol):
-    def me(self) -> dict: ...
-
-    def send_text(self, to: str, text: str) -> dict: ...
 
 
 class MetaClient:

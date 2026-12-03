@@ -1,5 +1,4 @@
 import uuid
-from datetime import timedelta
 
 from django.db import models
 from django.utils import timezone
@@ -20,13 +19,6 @@ class ChannelAccount(models.Model):
         TELEGRAM = "telegram_bot", "Telegram-бот"
         WHATSAPP = "whatsapp_cloud", "WhatsApp Business (Cloud API)"
         INSTAGRAM = "instagram_login", "Instagram Direct"
-
-    # Правила Meta: свободный текст — только в течение суток после сообщения
-    # клиента. WhatsApp после этого разрешает одобренные шаблоны.
-    REPLY_WINDOWS = {
-        Provider.WHATSAPP: timedelta(hours=24),
-        Provider.INSTAGRAM: timedelta(hours=24),
-    }
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(
@@ -65,20 +57,6 @@ class ChannelAccount(models.Model):
                 name="crm_valid_channel_provider",
             ),
         ]
-
-    @property
-    def supports_templates(self):
-        return self.provider == self.Provider.WHATSAPP
-
-    def reply_window_open(self, last_inbound_at, now=None):
-        """Можно ли сейчас ответить свободным текстом."""
-        window = self.REPLY_WINDOWS.get(self.provider)
-        if window is None:
-            return True
-        return (
-            bool(last_inbound_at)
-            and (now or timezone.now()) - last_inbound_at <= window
-        )
 
 
 class ChannelDelivery(models.Model):

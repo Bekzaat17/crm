@@ -1,12 +1,15 @@
 """Правила видимости обращений и карточек. Область задаёт политика роли."""
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from crm.core.errors import ApiError
 from crm.core.phones import phone_digits
 from crm.organizations.permissions import policy_for
 
-from .models import Client, Lead
+from .models import Client, Lead, RelatedContact
+
+SEARCH_CLIENTS = 8
+SEARCH_LEADS_PER_CLIENT = 3
 
 
 def leads_for(member):
@@ -25,21 +28,40 @@ def digits_filter(field, query):
     return Q(**{f"{field}__contains": digits}) if len(digits) >= 4 else Q(pk=None)
 
 
+def _person_matches(query):
+    """ФИО или телефон в любом формате — у клиента и у родственника."""
+    return (
+        Q(name__icontains=query)
+        | Q(phone__icontains=query)
+        | digits_filter("phone_digits", query)
+    )
+
+
 def search_clients(member, query):
     """Доступные карточки по ФИО или телефону клиента и его родственников."""
     query = query.strip()[:160]
-    return (
-        clients_for(member)
-        .filter(
-            Q(name__icontains=query)
-            | Q(phone__icontains=query)
-            | Q(contacts__phone__icontains=query)
-            | digits_filter("phone_digits", query)
-            | digits_filter("contacts__phone_digits", query)
-            | Q(contacts__name__icontains=query)
-        )
-        .distinct()
+    # EXISTS вместо JOIN: карточка не дублируется по числу родственников.
+    relative = RelatedContact.objects.filter(client=OuterRef("pk")).filter(
+        _person_matches(query)
     )
+    return clients_for(member).filter(_person_matches(query) | Exists(relative))
+
+
+def global_search(member, query):
+    """Карточки по ФИО и телефону и их последние обращения: [(клиент, [...])]."""
+    clients = list(search_clients(member, query).order_by("name")[:SEARCH_CLIENTS])
+    leads = (
+        leads_for(member)
+        .filter(client__in=clients)
+        .order_by("-updated_at")
+        .values("id", "client_id", "title", "stage__name")
+    )
+    by_client = {client.pk: [] for client in clients}
+    for lead in leads:
+        found = by_client[lead["client_id"]]
+        if len(found) < SEARCH_LEADS_PER_CLIENT:
+            found.append(lead)
+    return [(client, by_client[client.pk]) for client in clients]
 
 
 def find_client(member, pk, lock=False):

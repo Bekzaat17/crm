@@ -1,3 +1,5 @@
+from . import templates
+from .providers import kit_class
 from .services import webhook_url
 
 
@@ -17,6 +19,28 @@ def channel_data(account):
         if account.last_event_at
         else "",
         "last_error": account.last_error,
+        "supports_templates": kit_class(account.provider).supports_templates,
         "templates": account.templates,
         "version": account.version,
+    }
+
+
+def reply_options(account, last_inbound_at):
+    """Как сейчас ответить клиенту в канале: свободным текстом или шаблоном."""
+    if account is None or not account.is_active:
+        return {
+            "can_reply": False,
+            "window_open": False,
+            "closed_hint": "",
+            "templates": [],
+        }
+    kit = kit_class(account.provider)
+    return {
+        "can_reply": True,
+        "window_open": kit.window_open(last_inbound_at),
+        "closed_hint": kit.closed_window,
+        "templates": [
+            {**t, "variables": templates.variables(t["text"])}
+            for t in (account.templates if kit.supports_templates else [])
+        ],
     }

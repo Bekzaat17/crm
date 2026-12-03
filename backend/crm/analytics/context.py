@@ -16,6 +16,7 @@ from functools import cached_property
 from django.db.models import F
 
 from crm.core.validation import identifier
+from crm.organizations.models import Membership
 from crm.organizations.permissions import Perm, can
 from crm.sales.models import LeadStageChange, PipelineStage
 from crm.sales.selectors import leads_for
@@ -40,12 +41,17 @@ class ReportContext:
         return self.member.organization_id
 
     @cached_property
+    def cohort(self):
+        """Выборка обращений, созданных в период (для подзапросов)."""
+        return self.leads.filter(
+            created_at__gte=self.period.start, created_at__lt=self.period.end
+        )
+
+    @cached_property
     def created(self) -> list[dict]:
         """Обращения, созданные в период."""
         return list(
-            self.leads.filter(
-                created_at__gte=self.period.start, created_at__lt=self.period.end
-            ).values(
+            self.cohort.values(
                 "id",
                 "created_at",
                 "first_response_at",
@@ -97,10 +103,19 @@ class ReportContext:
         """Этапы, в которые входили обращения когорты: {lead_id: {stage_id}}."""
         reached = {lead_id: set() for lead_id in self.created_ids}
         for lead_id, stage_id in LeadStageChange.objects.filter(
-            lead_id__in=self.created_ids
+            lead__in=self.cohort.values("id")
         ).values_list("lead_id", "to_stage_id"):
             reached[lead_id].add(stage_id)
         return reached
+
+    @cached_property
+    def members(self) -> list[Membership]:
+        """Сотрудники компании, включая отключённых (их цифры за период)."""
+        return list(
+            Membership.objects.select_related("user").filter(
+                organization_id=self.company_id
+            )
+        )
 
     @cached_property
     def stages(self) -> list[PipelineStage]:

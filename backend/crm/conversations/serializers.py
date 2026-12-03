@@ -1,3 +1,8 @@
+from crm.channels.serializers import reply_options
+
+from .models import Message
+
+
 def token_data(token, secret=None):
     data = {
         "id": str(token.id),
@@ -26,20 +31,16 @@ def message_data(message):
     }
 
 
-def _reply_options(conversation, messages):
-    """Как сейчас можно ответить в канале компании: текстом или шаблоном."""
-    account = conversation.account
-    if account is None or not account.is_active:
-        return {"can_reply": False, "window_open": False, "templates": []}
-    last_inbound = max(
-        (m.sent_at for m in messages if m.direction == "in" and m.sent_at),
+def _last_inbound_at(messages):
+    """Последнее сообщение клиента — от него отсчитывается окно ответа."""
+    return max(
+        (
+            m.sent_at
+            for m in messages
+            if m.direction == Message.Direction.INCOMING and m.sent_at
+        ),
         default=None,
     )
-    return {
-        "can_reply": True,
-        "window_open": account.reply_window_open(last_inbound),
-        "templates": account.templates if account.supports_templates else [],
-    }
 
 
 def conversation_data(conversation, limit=200):
@@ -52,7 +53,7 @@ def conversation_data(conversation, limit=200):
         "source_label": conversation.get_source_display(),
         "title": conversation.title,
         "channel": conversation.account.name if conversation.account_id else "",
-        **_reply_options(conversation, messages),
+        **reply_options(conversation.account, _last_inbound_at(messages)),
         "message_count": total,
         "messages": [message_data(m) for m in messages[max(0, total - limit) :]],
         "imports": [

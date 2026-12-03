@@ -47,14 +47,20 @@ const dateFormat = new Intl.DateTimeFormat("ru", {
   year: "numeric",
 });
 
-/** Дата ГГГГ-ММ-ДД без сдвига часового пояса: «7 декабря 2026 г.». */
-export function formatDate(value: string) {
+/** Дата ГГГГ-ММ-ДД без сдвига часового пояса. */
+export function parseDay(value: string) {
   const [y, m, d] = value.split("-").map(Number);
-  return dateFormat.format(new Date(y, m - 1, d));
+  return new Date(y, m - 1, d);
 }
 
-/** Сегодняшняя дата для атрибута max у полей type="date". */
-export const todayInput = () => new Date().toLocaleDateString("en-CA");
+/** Дата → ГГГГ-ММ-ДД в часовом поясе браузера. */
+export const toDay = (date: Date) => date.toLocaleDateString("en-CA");
+
+/** Дата ГГГГ-ММ-ДД без сдвига часового пояса: «7 декабря 2026 г.». */
+export const formatDate = (value: string) => dateFormat.format(parseDay(value));
+
+/** Сегодняшняя дата, например для атрибута max у полей type="date". */
+export const todayInput = () => toDay(new Date());
 
 export const isPast = (value: string) => Date.parse(value) < Date.now();
 

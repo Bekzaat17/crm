@@ -763,66 +763,6 @@ select:focus {
   min-height: 39px;
 }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 17px;
-  margin: 21px 0;
-}
-.stat-card {
-  position: relative;
-  border: 1px solid var(--line);
-  background: white;
-  border-radius: 11px;
-  padding: 21px;
-}
-.stat-icon {
-  position: absolute;
-  right: 18px;
-  top: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: #edf0f5;
-  color: #5a6b8d;
-}
-
-.stat-label {
-  font-size: 10px;
-  color: #747982;
-  display: block;
-  margin-bottom: 15px;
-}
-.stat-card > strong {
-  font-size: 28px;
-  letter-spacing: -0.055em;
-  display: block;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.stat-card > strong > small {
-  font-size: 10px;
-  color: #828790;
-  font-weight: 450;
-  letter-spacing: 0;
-  margin-left: 9px;
-}
-.stat-caption {
-  display: block;
-  font-size: 9px;
-  color: #898d95;
-  line-height: 1.7;
-  margin-top: 10px;
-}
-.stat-card > strong.text-stat {
-  font-size: 17px;
-  letter-spacing: -0.03em;
-  padding-top: 8px;
-}
-
 .card {
   background: #fff;
   border: 1px solid var(--line);
@@ -884,16 +824,7 @@ select:focus {
 .card > .text-button {
   font-size: 9px;
 }
-.quiet-note {
-  padding: 35px 10px;
-  text-align: center;
-  color: #8a8f9a;
-  font-size: 11px;
-  line-height: 1.9;
-}
-.quiet-note svg {
-  margin-bottom: 12px;
-}
+
 .workspace-footer {
   display: flex;
   justify-content: space-between;
@@ -1067,9 +998,6 @@ td:last-child {
     padding-top: 45px;
   }
 
-  .stat-card {
-    padding: 26px;
-  }
   .section-title > h2 {
     font-size: 16px;
   }
@@ -1108,26 +1036,6 @@ td:last-child {
   }
   .page-heading h1 {
     font-size: 25px;
-  }
-
-  .stat-card {
-    padding: 17px;
-  }
-  .stat-icon {
-    right: 13px;
-    top: 13px;
-    width: 28px;
-    height: 28px;
-  }
-  .stat-icon > svg {
-    width: 16px;
-  }
-  .stat-label {
-    max-width: 75%;
-    font-size: 9px;
-  }
-  .stat-card > strong.text-stat {
-    font-size: 14px;
   }
 
   .card {
@@ -1243,9 +1151,6 @@ td:last-child {
     padding: 25px 22px 0;
   }
 
-  .stats-grid {
-    gap: 12px;
-  }
   .page-heading > .button {
     font-size: 9px;
     padding: 10px;
@@ -1291,40 +1196,6 @@ td:last-child {
   }
   .page-heading h1 {
     font-size: 27px;
-  }
-
-  .stats-grid {
-    grid-template-columns: 1fr;
-    gap: 10px;
-    margin: 16px 0;
-  }
-  .stat-card {
-    padding: 16px 19px;
-    min-height: 101px;
-  }
-  .stat-card > strong {
-    font-size: 25px;
-  }
-  .stat-card > strong.text-stat {
-    padding: 0;
-    font-size: 19px;
-  }
-  .stat-label {
-    margin-bottom: 9px;
-    font-size: 10px;
-  }
-  .stat-caption {
-    font-size: 10px;
-    margin-top: 6px;
-  }
-  .stat-icon {
-    right: 19px;
-    top: 20px;
-    width: 36px;
-    height: 36px;
-  }
-  .stat-icon > svg {
-    width: 20px;
   }
 
   .card {

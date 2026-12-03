@@ -54,7 +54,7 @@ function Speed({ report }: { report: Report }) {
           [
             admission.median_days === null
               ? "—"
-              : `${admission.median_days.toLocaleString("ru")} дн`,
+              : `${number(admission.median_days)} дн`,
             "Обычно от обращения до поступления",
           ],
         ]}
@@ -74,6 +74,7 @@ function Aftercare({ data }: { data: Report["aftercare"] }) {
           [number(data.active), "Сопровождаются сейчас"],
           [number(data.discharged), "Выписаны за период"],
           [percent(data.relapse_rate), "Срывы среди выписанных"],
+          [number(data.relapses), "Срывов отмечено за период"],
           [number(data.readmitted), "Повторно поступили"],
           [number(data.referrals), "Пришли по рекомендации"],
         ]}

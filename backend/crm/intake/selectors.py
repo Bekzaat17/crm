@@ -6,6 +6,7 @@ from django.db.models.functions import Coalesce
 from crm.core.phones import phone_digits
 from crm.sales.models import Client, PipelineStage
 from crm.sales.selectors import clients_for, leads_for
+from crm.sales.serializers import LEAD_RELATED
 
 MIN_LOOKUP_DIGITS = 6
 MAX_MATCHES = 10
@@ -20,7 +21,7 @@ def inbox(member):
         leads_for(member)
         .filter(waiting, stage__kind=PipelineStage.Kind.OPEN)
         .annotate(waiting_since=Coalesce("awaiting_reply_since", "created_at"))
-        .select_related("client", "assignee__user", "stage", "caller", "referrer")
+        .select_related(*LEAD_RELATED)
         .order_by("-urgent", "waiting_since", "id")
     )
 

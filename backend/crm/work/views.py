@@ -5,19 +5,14 @@ from crm.core.http import endpoint
 from crm.core.pagination import page
 from crm.organizations.context import get_membership
 from crm.sales.selectors import leads_for
-from crm.sales.serializers import lead_data
+from crm.sales.serializers import LEAD_RELATED, lead_data
 
 from .calendar import week
 from .my_day import my_day
-from .selectors import filtered_tasks, open_leads, sales_summary
-from .serializers import task_data
+from .selectors import contacts_due as due_contacts
+from .selectors import filtered_tasks
+from .serializers import TASK_RELATED, task_data
 from .services import create_task, update_task
-
-
-@endpoint(["GET"], authenticated=True)
-def summary(request, organization_id):
-    member = get_membership(request.user, organization_id)
-    return JsonResponse(sales_summary(member))
 
 
 @endpoint(["GET"], authenticated=True)
@@ -25,7 +20,7 @@ def tasks(request, organization_id):
     member = get_membership(request.user, organization_id)
     queryset = filtered_tasks(
         member, request.GET.get("status", "open"), request.GET.get("kind", "")
-    ).select_related("lead__client", "lead__assignee__user")
+    ).select_related(*TASK_RELATED)
     rows, total, more = page(queryset, request.GET.get("page", "1"))
     return JsonResponse(
         {"items": [task_data(task) for task in rows], "total": total, "has_more": more}
@@ -47,11 +42,8 @@ def edit_task(request, organization_id, task_id):
 @endpoint(["GET"], authenticated=True)
 def contacts_due(request, organization_id):
     member = get_membership(request.user, organization_id)
-    queryset = (
-        open_leads(leads_for(member))
-        .filter(next_contact_at__lte=timezone.now())
-        .select_related("client", "assignee__user", "stage", "caller", "referrer")
-        .order_by("next_contact_at", "id")
+    queryset = due_contacts(leads_for(member), timezone.now()).select_related(
+        *LEAD_RELATED
     )
     rows, total, more = page(queryset, request.GET.get("page", "1"))
     return JsonResponse(

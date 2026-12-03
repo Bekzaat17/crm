@@ -26,6 +26,21 @@ LABELS = {
     "center.created": "Добавлен центр",
     "center.updated": "Изменён центр",
     "transfer.retried": "Повторена передача",
+    "membership.branch_changed": "Изменён филиал сотрудника",
+    "source.created": "Добавлен источник",
+    "source.updated": "Изменён источник",
+    "source.archived": "Источник архивирован",
+    "source.restored": "Источник восстановлен",
+    "distribution.updated": "Изменено распределение заявок",
+    "web_form.created": "Добавлена форма сайта",
+    "web_form.updated": "Изменена форма сайта",
+    "web_form.key_rotated": "Заменён ключ формы сайта",
+    "channel.connected": "Подключён мессенджер",
+    "channel.updated": "Изменён мессенджер",
+    "scenario.created": "Добавлен сценарий",
+    "scenario.updated": "Изменён сценарий",
+    "scenario.deleted": "Удалён сценарий",
+    "assistant.updated": "Изменены настройки ИИ-помощника",
 }
 
 

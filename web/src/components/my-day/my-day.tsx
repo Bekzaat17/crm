@@ -8,6 +8,7 @@ import {
   PhoneCall,
 } from "lucide-react";
 import { formatElapsed, formatShort } from "@/lib/format";
+import { callerLabel } from "@/lib/lead";
 import type { LeadRecord, MyDay, MyDaySection, Task } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
 import { ErrorAlert, LoadingState } from "@/components/ui/feedback";
@@ -51,12 +52,6 @@ function Block<T>({
   );
 }
 
-function who(lead: LeadRecord) {
-  return lead.caller_name
-    ? `${lead.caller_relationship}: ${lead.caller_name}`
-    : lead.client_name;
-}
-
 /** «Мой день»: кому ответить, что просрочено и что сделать сегодня. */
 export function MyDayPage() {
   const { root, base, session, organization } = useCompany();
@@ -67,7 +62,7 @@ export function MyDayPage() {
   const leadLink = (lead: LeadRecord, extra: string) => (
     <li key={lead.id}>
       <Link href={`${base}/leads/${lead.id}`}>
-        <strong>{who(lead)}</strong>
+        <strong>{callerLabel(lead)}</strong>
         <span className="small muted">
           {lead.title} · {extra}
         </span>
@@ -144,7 +139,7 @@ export function MyDayPage() {
               render={taskLink}
             />
             <Block
-              title="Пора связаться"
+              title="Связаться сегодня"
               icon={PhoneCall}
               section={data.contacts}
               empty="Запланированных контактов на сегодня нет."

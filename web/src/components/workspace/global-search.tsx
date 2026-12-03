@@ -2,46 +2,39 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
-import { api } from "@/lib/api";
 import type { SearchResult } from "@/lib/types";
+import { useDismiss } from "@/lib/use-dismiss";
+import { useResource } from "@/lib/use-resource";
 import { useCompany } from "./company-context";
+
+const MIN_LENGTH = 2;
 
 /** Поиск по ФИО и телефону клиента и родственников из любого раздела. */
 export function GlobalSearch() {
   const { root, base } = useCompany();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[] | null>(null);
+  // Запрос уходит после паузы в наборе, а не на каждую букву.
+  const [term, setTerm] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const search = useResource<{ items: SearchResult[] }>(
+    term.length >= MIN_LENGTH
+      ? `${root}/search?q=${encodeURIComponent(term)}`
+      : null,
+  );
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (query.trim().length < 2) {
-      setResults(null);
-      return;
-    }
-    let active = true;
-    const timer = setTimeout(() => {
-      api<{ items: SearchResult[] }>(
-        `${root}/search?q=${encodeURIComponent(query)}`,
-      )
-        .then((data) => active && setResults(data.items))
-        .catch(() => active && setResults([]));
-    }, 250);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [root, query]);
-  useEffect(() => {
-    const close = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, []);
+  useDismiss(box, () => setOpen(false));
   const done = () => {
     setOpen(false);
     setQuery("");
   };
+  const active = term.length >= MIN_LENGTH;
+  const results = active ? search.data?.items : undefined;
+  const error = active ? search.error : "";
+  const shown = open && (results || error);
   return (
     <div className="global-search" ref={box}>
       <Search size={16} aria-hidden />
@@ -59,11 +52,12 @@ export function GlobalSearch() {
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
-        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
       />
-      {open && results && (
+      {shown && (
         <div className="search-results" role="listbox" aria-label="Найдено">
-          {results.length ? (
+          {error ? (
+            <p className="small danger-text">{error}</p>
+          ) : results?.length ? (
             results.map((client) => (
               <div key={client.id} className="search-result">
                 <Link href={`${base}/clients/${client.id}`} onClick={done}>

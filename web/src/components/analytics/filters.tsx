@@ -1,6 +1,7 @@
 "use client";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { toDay } from "./format";
+import { toDay } from "@/lib/format";
+import { Segmented } from "@/components/ui/segmented";
 
 export const PERIODS = [
   { value: "7", label: "Неделя", days: 7 },
@@ -46,18 +47,12 @@ export function AnalyticsFilters({
 }) {
   return (
     <div className="analytics-filters">
-      <div className="segmented" role="group" aria-label="Период">
-        {PERIODS.map((p) => (
-          <button
-            key={p.value}
-            type="button"
-            aria-pressed={filters.period === p.value}
-            onClick={() => filters.set("period", p.value)}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label="Период"
+        options={PERIODS}
+        value={filters.period}
+        onChange={(value) => filters.set("period", value)}
+      />
       {assignees.length > 1 && (
         <select
           aria-label="Сотрудник"

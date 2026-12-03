@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatShort } from "@/lib/format";
 import type { AppNotification } from "@/lib/types";
+import { useDismiss } from "@/lib/use-dismiss";
 import { useResource } from "@/lib/use-resource";
 import { useCompany } from "./company-context";
 
@@ -14,23 +15,22 @@ type Feed = { items: AppNotification[]; unread: number };
 export function NotificationBell() {
   const { root } = useCompany();
   const router = useRouter();
-  const feed = useResource<Feed>(`${root}/notifications/feed`, {
+  const [open, setOpen] = useState(false);
+  // Закрытый колокольчик опрашивает только счётчик; список — при открытии.
+  const counter = useResource<Feed>(`${root}/notifications/feed?items=0`, {
     refreshMs: 60000,
   });
-  const [open, setOpen] = useState(false);
+  const feed = useResource<Feed>(open ? `${root}/notifications/feed` : null);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const close = (event: MouseEvent) => {
-      if (!box.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, []);
+  useDismiss(box, () => setOpen(false));
   const markRead = (body: Record<string, unknown>) =>
     api(`${root}/notifications/feed/read`, body)
-      .then(feed.reload)
+      .then(() => {
+        counter.reload();
+        feed.reload();
+      })
       .catch(() => undefined);
-  const unread = feed.data?.unread || 0;
+  const unread = counter.data?.unread || 0;
   return (
     <div className="notification-bell" ref={box}>
       <button

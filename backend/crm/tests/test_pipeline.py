@@ -31,8 +31,6 @@ class PipelineTests(SalesFixtures):
             self.url(f"leads/{lead.id}"), {"stage": created.json()["id"], "version": 1}
         )
         self.assertEqual(moved.json()["stage_label"], "Консультация прошла")
-        summary = self.client.get(f"/api/{self.url('summary')}/").json()
-        self.assertEqual(summary["active_leads"], 1)
         meta = self.client.get(f"/api/{self.url('pipeline')}/").json()
         self.assertIn("Консультация прошла", [s["name"] for s in meta["stages"]])
 

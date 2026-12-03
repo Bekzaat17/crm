@@ -178,6 +178,7 @@ export type TaskWeek = {
   start: string;
   days: { date: string; items: Task[] }[];
   truncated: boolean;
+  limit: number;
 };
 
 export type Member = {
@@ -305,6 +306,9 @@ export type ScenarioRunRecord = {
 
 export type WhatsAppTemplate = { name: string; language: string; text: string };
 
+/** Шаблон в переписке: сервер считает число переменных {{n}}. */
+export type ReplyTemplate = WhatsAppTemplate & { variables: number };
+
 export type ChannelAccount = {
   id: string;
   provider: "telegram_bot" | "whatsapp_cloud" | "instagram_login";
@@ -317,6 +321,7 @@ export type ChannelAccount = {
   webhook_url: string;
   last_event_at: string;
   last_error: string;
+  supports_templates: boolean;
   templates: WhatsAppTemplate[];
   version: number;
   verify_token?: string;
@@ -373,5 +378,5 @@ export type SearchResult = {
   id: string;
   name: string;
   phone: string;
-  leads: { id: string; title: string; stage: string; stage_kind: StageKind }[];
+  leads: { id: string; title: string; stage: string }[];
 };

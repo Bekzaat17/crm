@@ -4,33 +4,27 @@
 задач та же, что в списке (`tasks_for`), выполненные тоже показываются.
 """
 
-from datetime import date, datetime, time, timedelta
+from datetime import timedelta
 
 from django.utils import timezone
 
-from crm.core.errors import ApiError
+from crm.core.validation import calendar_date
 
-from .selectors import of_kind, tasks_for
-from .serializers import task_data
+from .selectors import of_kind, start_of_day, tasks_for
+from .serializers import TASK_RELATED, task_data
 
 DAYS = 7
 LIMIT = 300
-TASK_RELATED = ("lead__client", "lead__assignee__user")
 
 
 def monday_of(value):
     """Понедельник недели с датой ГГГГ-ММ-ДД; пусто — текущая неделя."""
-    try:
-        day = date.fromisoformat(value) if value else timezone.localdate()
-    except ValueError:
-        raise ApiError("Укажите дату в формате ГГГГ-ММ-ДД.")
-    if not 2000 <= day.year <= 2100:
-        raise ApiError("Укажите дату в формате ГГГГ-ММ-ДД.")
+    day = (
+        calendar_date(value, "Укажите дату в формате ГГГГ-ММ-ДД.")
+        if value
+        else timezone.localdate()
+    )
     return day - timedelta(days=day.weekday())
-
-
-def _moment(day):
-    return timezone.make_aware(datetime.combine(day, time.min))
 
 
 def week(member, start="", kind=""):
@@ -38,8 +32,8 @@ def week(member, start="", kind=""):
     tasks = list(
         of_kind(tasks_for(member), kind)
         .filter(
-            due_at__gte=_moment(monday),
-            due_at__lt=_moment(monday + timedelta(days=DAYS)),
+            due_at__gte=start_of_day(monday),
+            due_at__lt=start_of_day(monday + timedelta(days=DAYS)),
         )
         .select_related(*TASK_RELATED)
         .order_by("due_at", "id")[: LIMIT + 1]
@@ -53,4 +47,5 @@ def week(member, start="", kind=""):
             {"date": day.isoformat(), "items": items} for day, items in days.items()
         ],
         "truncated": len(tasks) > LIMIT,
+        "limit": LIMIT,
     }

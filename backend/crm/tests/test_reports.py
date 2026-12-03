@@ -57,7 +57,6 @@ class RehabReportTests(SalesFixtures):
         )
         self.move(lead, "Поступил")
         data = self.report()["time_to_admission"]
-        self.assertEqual(data["admitted"], 1)
         self.assertAlmostEqual(data["median_days"], 3.0, delta=0.1)
 
     def test_campaigns_show_site_leads_and_conversion(self):

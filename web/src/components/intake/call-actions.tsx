@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Phone } from "lucide-react";
 import { api } from "@/lib/api";
 import { fromLocalInput } from "@/lib/format";
+import { callerLabel } from "@/lib/lead";
 import type { CallOutcome, LeadRecord } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
 import { ErrorAlert } from "@/components/ui/feedback";
@@ -25,7 +26,7 @@ export function PhoneLinks({ lead }: { lead: LeadRecord }) {
   const numbers = [
     lead.caller_phone && {
       phone: lead.caller_phone,
-      label: `${lead.caller_relationship}: ${lead.caller_name}`,
+      label: callerLabel(lead),
     },
     lead.phone && { phone: lead.phone, label: lead.client_name },
   ].filter(Boolean) as { phone: string; label: string }[];

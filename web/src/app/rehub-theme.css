@@ -84,25 +84,6 @@
   background: var(--primary-dark);
 }
 
-.sales-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 20px;
-}
-.sales-metrics article {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.sales-metrics article > span {
-  font-size: 11px;
-  color: var(--muted);
-}
-.sales-metrics article > strong {
-  font-size: 28px;
-  color: var(--primary);
-}
 .reminder-banner {
   display: flex;
   justify-content: space-between;
@@ -147,9 +128,6 @@
   flex: 1;
 }
 @media (max-width: 800px) {
-  .sales-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .reminder-banner {
     align-items: flex-start;
     flex-direction: column;
@@ -576,9 +554,7 @@ th,
 .lead-source {
   font-size: 10px !important;
 }
-.stat-caption {
-  font-size: 11px;
-}
+
 .task-lead {
   font-size: 12px;
 }

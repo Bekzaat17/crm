@@ -1,5 +1,8 @@
 from django.utils import timezone
 
+# Связи, которые читает task_data.
+TASK_RELATED = ("lead__client", "lead__assignee__user")
+
 
 def task_data(task):
     return {

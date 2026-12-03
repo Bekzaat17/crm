@@ -12,6 +12,7 @@ import uuid
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from crm.conversations import events
@@ -135,8 +136,7 @@ def update_channel(actor, company_id, account_id, data):
     if "branch_id" in data:
         account.branch = company_branch(company_id, data["branch_id"])
     if "templates" in data:
-        if not account.supports_templates:
-            raise ApiError("Шаблоны сообщений есть только у WhatsApp.")
+        _require_templates(account)
         account.templates = templates.clean_templates(data["templates"])
     if "is_active" in data:
         if not isinstance(data["is_active"], bool):
@@ -288,21 +288,22 @@ def reply(actor, company_id, conversation_id, data):
     return message
 
 
+def _require_templates(account):
+    if not kit_class(account.provider).supports_templates:
+        raise ApiError("У этого канала нет шаблонов сообщений.")
+
+
 def _reply_content(account, conversation, data):
     """(шаблон или None, текст сообщения в переписке)."""
     if data.get("template") is not None:
-        if not account.supports_templates:
-            raise ApiError("Шаблоны сообщений есть только у WhatsApp.")
+        _require_templates(account)
         return templates.fill(account.templates, data["template"])
     kit = kit_class(account.provider)
     text = clean_text(data.get("text"), "Сообщение", MAX_REPLY)
     kit.check_text(text)
-    last_inbound = (
-        conversation.messages.filter(direction=Message.Direction.INCOMING)
-        .order_by("-sent_at")
-        .values_list("sent_at", flat=True)
-        .first()
-    )
-    if not account.reply_window_open(last_inbound):
+    last_inbound = conversation.messages.filter(
+        direction=Message.Direction.INCOMING
+    ).aggregate(last=Max("sent_at"))["last"]
+    if not kit.window_open(last_inbound):
         raise ApiError(kit.closed_window, 409)
     return None, text

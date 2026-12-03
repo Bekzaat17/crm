@@ -480,8 +480,10 @@ class WhatsAppChannelTests(ChannelFixtures):
             f"/api/{self.url(f'leads/{conversation.lead_id}/conversations')}/"
         ).json()["items"][0]
         self.assertEqual(
-            (listed["window_open"], listed["templates"]), (False, [template])
+            (listed["window_open"], listed["templates"]),
+            (False, [{**template, "variables": 2}]),
         )
+        self.assertIn("шаблоном", listed["closed_hint"])
         missing = self.reply(
             conversation, template={"name": "follow_up", "params": ["Тест"]}
         )
