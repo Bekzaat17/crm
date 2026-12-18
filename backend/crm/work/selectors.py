@@ -43,14 +43,26 @@ def filtered_tasks(member, status, kind=""):
     queryset = of_kind(tasks_for(member), kind)
     now, tomorrow = timezone.now(), end_of_today()
     filters = {
-        "open": Q(completed_at__isnull=True),
-        "overdue": Q(completed_at__isnull=True, due_at__lte=now),
-        "today": Q(completed_at__isnull=True, due_at__gt=now, due_at__lt=tomorrow),
+        "open": Q(cancelled_at__isnull=True, completed_at__isnull=True),
+        "overdue": Q(
+            cancelled_at__isnull=True, completed_at__isnull=True, due_at__lte=now
+        ),
+        "today": Q(
+            cancelled_at__isnull=True,
+            completed_at__isnull=True,
+            due_at__gt=now,
+            due_at__lt=tomorrow,
+        ),
+        "cancelled": Q(cancelled_at__isnull=False),
         "completed": Q(completed_at__isnull=False),
         "all": Q(),
     }
+    if status in ("open", "today", "overdue"):
+        queryset = queryset.exclude(kind="call", lead__contact_target="none")
     if status not in filters:
         raise ApiError("Неизвестный фильтр задач.")
+    if status == "completed":
+        return queryset.filter(filters[status]).order_by("-completed_at", "id")
     return queryset.filter(filters[status]).order_by("due_at", "id")
 
 
@@ -62,6 +74,7 @@ def contacts_due(leads, until):
     """Открытые обращения, по которым наступило время следующего контакта."""
     return (
         open_leads(leads)
+        .exclude(contact_target="none")
         .filter(next_contact_at__lte=until)
         .order_by("next_contact_at", "id")
     )

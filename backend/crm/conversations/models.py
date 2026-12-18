@@ -20,6 +20,7 @@ class ExtensionToken(models.Model):
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
     name = models.CharField(max_length=80)
+    workspace = models.BooleanField(default=False)
     token_hash = models.CharField(max_length=64, unique=True)
     expires_at = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True)
@@ -51,6 +52,7 @@ class Conversation(models.Model):
         Lead, on_delete=models.PROTECT, related_name="conversations"
     )
     # Галочка «Отслеживать»: расширение само передаёт новые сообщения чата.
+    auto_paused = models.BooleanField(default=False)
     tracking = models.BooleanField(default=True)
     # Пусто — диалог начал клиент, написав в канал компании.
     created_by = models.ForeignKey(
@@ -123,4 +125,7 @@ class Message(models.Model):
                 fields=["conversation", "fingerprint"], name="crm_unique_message"
             )
         ]
-        indexes = [models.Index(fields=["conversation", "sent_at"])]
+        indexes = [
+            models.Index(fields=["conversation", "sent_at"]),
+            models.Index(fields=["external_id"]),
+        ]

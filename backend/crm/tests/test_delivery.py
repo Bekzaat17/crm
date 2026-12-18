@@ -34,6 +34,9 @@ class DeliveryFixtures(SalesFixtures):
             self.center.id,
             {"version": 1, "key": "synthetic-key"},
         )
+        self.lead_record.stage = self.org.pipeline_stages.get(kind="admitted")
+        self.lead_record.save()
+        self.center.dependency_catalog = []
         self.center.verified_at = timezone.now()
         self.center.save()
 
@@ -42,6 +45,9 @@ class DeliveryFixtures(SalesFixtures):
             "center_id": str(self.center.id),
             "version": 1,
             "client_version": 1,
+            "center_version": self.center.version,
+            "dependency_codes": [],
+            "clarify": True,
             "last_name": "Тестовый",
             "first_name": "Клиент",
             "date_of_admission": timezone.localdate().isoformat(),
@@ -110,6 +116,46 @@ class DeliveryTests(DeliveryFixtures):
             services.queue_admission(self.owner, self.org.id, self.lead_record.id, data)
         self.assertEqual(error.exception.status, 409)
 
+    def test_new_transfer_requires_admission_and_current_catalog(self):
+        for change in (
+            dict(center_version=0),
+            dict(dependency_codes=["unknown"]),
+            dict(clarify=False),
+        ):
+            with self.assertRaises(ApiError):
+                services.queue_admission(
+                    self.owner,
+                    self.org.id,
+                    self.lead_record.id,
+                    {**self.data(), **change},
+                )
+        self.lead_record.stage = self.org.pipeline_stages.get(name="Новое")
+        self.lead_record.save()
+        with self.assertRaises(ApiError):
+            self.queued()
+        self.assertFalse(AdmissionTransfer.objects.exists())
+
+    def test_no_second_center(self):
+        self.queued()
+        other = RehubCenter.objects.create(
+            organization=self.org,
+            name="Второй",
+            domain="second.rehubpro.kz",
+            verified_at=timezone.now(),
+            dependency_catalog=[],
+        )
+        with self.assertRaises(ApiError) as error:
+            services.queue_admission(
+                self.owner,
+                self.org.id,
+                self.lead_record.id,
+                dict(
+                    self.data(), center_id=str(other.pk), center_version=other.version
+                ),
+            )
+        self.assertEqual(error.exception.status, 409)
+        self.assertEqual(AdmissionTransfer.objects.count(), 1)
+
     def test_manager_cannot_confirm(self):
         with self.assertRaises(ApiError):
             services.queue_admission(
@@ -159,6 +205,7 @@ class DeliveryTests(DeliveryFixtures):
                         "status": "delivered",
                         "external_admission_id": operation_id,
                         "resident_id": 42,
+                        "schema_version": 2,
                     },
                 )
 
@@ -176,7 +223,7 @@ class DeliveryTests(DeliveryFixtures):
         self.assertEqual(job.status, "delivered")
         self.assertEqual(job.attempts.count(), 2)
         self.lead_record.refresh_from_db()
-        self.assertEqual(self.lead_record.stage.name, "Новое")
+        self.assertEqual(self.lead_record.stage.name, "Поступил")
 
     def test_error_classification_and_manual_retry(self):
         self.assertEqual(delivery.classify(Reply(409, {}), uuid.uuid4())[0], "conflict")

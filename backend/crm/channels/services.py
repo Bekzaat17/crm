@@ -11,7 +11,7 @@ import secrets
 import uuid
 
 from django.conf import settings
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import Max
 from django.utils import timezone
 
@@ -29,13 +29,14 @@ from crm.intake.services import (
 from crm.organizations import audit
 from crm.organizations.context import get_membership
 from crm.organizations.permissions import Perm
+from crm.sales.followup import can_reply_to
 from crm.sales.models import Lead
 from crm.sales.selectors import find_lead
 from crm.sales.services import company_branch
 from crm.sales.sources import active_sources, clean_source
 
-from . import templates
-from .models import ChannelAccount, ChannelDelivery
+from . import templates, waha
+from .models import ChannelAccount, ChannelDelivery, ChatAlias
 from .providers import Inbound, kit_class, kit_for, seal
 
 MAX_REPLY = 4000
@@ -57,9 +58,16 @@ def company_channels(company_id):
 def connect_channel(actor, company_id, data):
     """Подключить канал; для каналов Meta возвращает токен проверки вебхука."""
     get_membership(actor, company_id, Perm.MANAGE_INTAKE, lock=True)
-    if company_channels(company_id).filter(is_active=True).count() >= MAX_CHANNELS:
+    if (
+        company_channels(company_id)
+        .filter(models.Q(is_active=True) | models.Q(waha_slot__isnull=False))
+        .count()
+        >= MAX_CHANNELS
+    ):
         raise ApiError(f"Не более {MAX_CHANNELS} каналов.")
     kit = kit_class(data.get("provider"))
+    if kit.provider == ChannelAccount.Provider.WAHA:
+        raise ApiError("Используйте подключение по QR.")
     credentials = kit.clean_credentials(data)
     secret = secrets.token_urlsafe(32)
     if kit.subscription:
@@ -128,6 +136,8 @@ def update_channel(actor, company_id, account_id, data):
     )
     if account is None:
         raise ApiError("Канал не найден.", 404)
+    if account.provider == ChannelAccount.Provider.WAHA:
+        raise ApiError("Управляйте номером через раздел WhatsApp по QR.", 409)
     require_version(account, data, "Канал изменился. Обновите страницу.")
     if "name" in data:
         account.name = clean_text(data["name"], "Название канала", 120)
@@ -153,7 +163,11 @@ def _sources(company_id):
 
 
 def active_account(account_id) -> ChannelAccount:
-    account = ChannelAccount.objects.filter(pk=account_id, is_active=True).first()
+    account = (
+        ChannelAccount.objects.filter(pk=account_id)
+        .filter(models.Q(is_active=True) | models.Q(waha_slot__isnull=False))
+        .first()
+    )
     if account is None:
         raise ApiError("Канал не найден или отключён.", 404)
     return account
@@ -178,6 +192,33 @@ def receive_webhook(account, headers, body: bytes, transport=None) -> int:
         payload = json.loads(body or b"{}")
     except ValueError:
         raise ApiError("Некорректный JSON вебхука.")
+    if account.provider == ChannelAccount.Provider.WAHA:
+        from .pairing import sync_state
+
+        if not isinstance(payload, dict) or payload.get("session") != "default":
+            return 0
+        number = waha.identity(payload.get("me"))
+        if payload.get("event") == "session.status":
+            # Уведомления могут приходить в ином порядке, сверяем текущее состояние.
+            info = kit.transport.session() or {}
+            sync_state(
+                account, info.get("status", "MISSING"), waha.identity(info.get("me"))
+            )
+            return 0
+        if not account.is_active and number and payload.get("event") == "message.any":
+            info = kit.transport.session() or {}
+            _, account = sync_state(
+                account, info.get("status", "MISSING"), waha.identity(info.get("me"))
+            )
+        if (
+            not account.is_active
+            and number
+            and number == account.external_id
+            and payload.get("event") == "message.any"
+        ):
+            raise ApiError("Подключение восстанавливается. Повторите доставку.", 503)
+        if not account.is_active or not number or account.external_id != number:
+            return 0
     return sum(accept(account, item) for item in kit.parse(payload))
 
 
@@ -185,19 +226,66 @@ def receive_webhook(account, headers, body: bytes, transport=None) -> int:
 def accept(account, item: Inbound) -> bool:
     """Сохранить входящее сообщение; False — оно уже было принято."""
     account = ChannelAccount.objects.select_for_update().get(pk=account.pk)
+    if not account.is_active:
+        return False
     kit = kit_class(account.provider)
     conversation = (
         Conversation.objects.filter(account=account, external_id=item.chat_id)
         .select_related("lead")
         .first()
     )
+    if account.provider == "waha":
+        # LID связываем с адресом только при совместном появлении в подписанном событии.
+        if item.lid:
+            alias = (
+                ChatAlias.objects.filter(account=account, address=item.lid)
+                .select_related("conversation")
+                .first()
+            )
+            by_lid = (
+                alias.conversation
+                if alias
+                else Conversation.objects.filter(
+                    account=account, external_id=item.lid
+                ).first()
+            )
+            if by_lid:
+                if (conversation and conversation.pk != by_lid.pk) or (
+                    item.phone and by_lid.external_id not in (item.lid, item.chat_id)
+                ):
+                    raise ApiError("Неоднозначный адрес чата. Требуется сверка.", 409)
+                conversation = by_lid
+                if item.phone and conversation.external_id == item.lid:
+                    conversation.external_id = item.chat_id
+                    conversation.save(update_fields=["external_id"])
+            if conversation:
+                ChatAlias.objects.get_or_create(
+                    account=account,
+                    address=item.lid,
+                    defaults={"conversation": conversation},
+                )
+        if Message.objects.filter(
+            conversation__account=account, external_id=item.external_id
+        ).exists():
+            return False
+    if item.outgoing and (
+        conversation is None
+        or conversation.messages.filter(external_id=item.external_id).exists()
+    ):
+        return False
     if conversation is None:
         conversation = _open_conversation(account, kit, item)
+        if item.lid:
+            ChatAlias.objects.create(
+                account=account, address=item.lid, conversation=conversation
+            )
     message, created = Message.objects.get_or_create(
         conversation=conversation,
         fingerprint=digest(f"id:{item.external_id}"),
         defaults=dict(
-            direction=Message.Direction.INCOMING,
+            direction=Message.Direction.OUTGOING
+            if item.outgoing
+            else Message.Direction.INCOMING,
             external_id=item.external_id,
             author=item.name,
             sent_at=item.sent_at,
@@ -211,10 +299,34 @@ def accept(account, item: Inbound) -> bool:
     if not created:
         return False
     lead = Lead.objects.select_for_update().get(pk=conversation.lead_id)
+    current_id = (
+        Conversation.objects.filter(pk=conversation.pk)
+        .values_list("lead_id", flat=True)
+        .get()
+    )
+    if current_id != lead.pk:
+        lead = Lead.objects.select_for_update().get(pk=current_id)
+    if item.outgoing:
+        Conversation.objects.filter(pk=conversation.pk).update(auto_paused=True)
+        if not lead.awaiting_reply_since or item.sent_at >= lead.awaiting_reply_since:
+            lead.replied(item.sent_at)
+            lead.save(
+                update_fields=[
+                    "awaiting_reply_since",
+                    "first_response_at",
+                    "updated_at",
+                ]
+            )
+        conversation.save(update_fields=["updated_at"])
+        return True
     lead.message_received(item.sent_at)
-    lead.save(update_fields=["awaiting_reply_since", "updated_at"])
+    lead.save(update_fields=["awaiting_reply_since", "deferred_until", "updated_at"])
     conversation.save(update_fields=["updated_at"])
     events.message_received(lead, conversation)
+    if account.auto_reply and account.provider == "waha":
+        from .greeting import schedule
+
+        schedule(account, conversation, lead, message)
     return True
 
 
@@ -266,11 +378,18 @@ def reply(actor, company_id, conversation_id, data):
     if conversation is None:
         raise ApiError("Диалог не найден.", 404)
     lead = find_lead(member, conversation.lead_id, lock=True)
+    if not Conversation.objects.filter(pk=conversation.pk, lead=lead).exists():
+        raise ApiError("Диалог перенесён. Обновите карточку.", 409)
     account = conversation.account
     if account is None:
         raise ApiError("Это переписка из расширения: ответьте в мессенджере.", 409)
     if not account.is_active:
         raise ApiError("Канал отключён в настройках компании.", 409)
+    if not can_reply_to(lead, conversation):
+        raise ApiError(
+            "Не удалось подтвердить разрешённого адресата. Проверьте условия связи.",
+            409,
+        )
     template, text = _reply_content(account, conversation, data)
     now = timezone.now()
     message = Message.objects.create(
@@ -281,6 +400,7 @@ def reply(actor, company_id, conversation_id, data):
         text=text,
         fingerprint=digest(f"out:{uuid.uuid4()}"),
     )
+    Conversation.objects.filter(pk=conversation.pk).update(auto_paused=True)
     ChannelDelivery.objects.create(message=message, account=account, template=template)
     lead.replied(now)
     lead.save(update_fields=["awaiting_reply_since", "first_response_at", "updated_at"])

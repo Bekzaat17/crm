@@ -73,7 +73,7 @@ class Totals(Section):
             "created": created,
             "admitted": admitted,
             "refused": len(ctx.refused),
-            "conversion": rate(admitted, created),
+            "conversion": rate(len(ctx.cohort_admitted), created),
         }
 
 
@@ -165,7 +165,12 @@ class Sources(Section):
         created = Counter(clean(lead["source"], NO_SOURCE) for lead in ctx.created)
         admitted = Counter(clean(c["source"], NO_SOURCE) for c in ctx.admitted)
         refused = Counter(clean(c["source"], NO_SOURCE) for c in ctx.refused)
-        ordered = [name for name, _ in top(created + admitted)]
+        converted = Counter(
+            clean(lead["source"], NO_SOURCE)
+            for lead in ctx.created
+            if lead["id"] in ctx.cohort_admitted
+        )
+        ordered = [name for name, _ in top(created + admitted + refused)]
         named = set(ordered) - {OTHER}
 
         def grouped(counter):
@@ -175,14 +180,16 @@ class Sources(Section):
                 result[name if name in named else OTHER] += count
             return result
 
-        created, admitted, refused = map(grouped, (created, admitted, refused))
+        created, admitted, refused, converted = map(
+            grouped, (created, admitted, refused, converted)
+        )
         return [
             {
                 "name": name,
                 "created": created[name],
                 "admitted": admitted[name],
                 "refused": refused[name],
-                "conversion": rate(admitted[name], created[name]),
+                "conversion": rate(converted[name], created[name]),
             }
             for name in ordered
         ]
@@ -302,12 +309,18 @@ class Team(Section):
         created = Counter(lead["assignee_id"] for lead in ctx.created)
         admitted = Counter(c["assignee_id"] for c in ctx.admitted)
         refused = Counter(c["assignee_id"] for c in ctx.refused)
+        converted = Counter(
+            lead["assignee_id"]
+            for lead in ctx.created
+            if lead["id"] in ctx.cohort_admitted
+        )
         responses = defaultdict(list)
         for lead in ctx.created:
             responses[lead["assignee_id"]].extend(response_minutes([lead]))
         overdue = dict(
             FollowUpTask.objects.filter(
                 lead__in=ctx.leads,
+                cancelled_at__isnull=True,
                 completed_at__isnull=True,
                 due_at__lte=timezone.now(),
             )
@@ -322,7 +335,7 @@ class Team(Section):
                 "created": created[m.pk],
                 "admitted": admitted[m.pk],
                 "refused": refused[m.pk],
-                "conversion": rate(admitted[m.pk], created[m.pk]),
+                "conversion": rate(converted[m.pk], created[m.pk]),
                 "response_minutes": median_or_none(responses[m.pk]),
                 "overdue_tasks": overdue.get(m.pk, 0),
             }

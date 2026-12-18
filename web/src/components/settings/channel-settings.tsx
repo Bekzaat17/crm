@@ -7,6 +7,7 @@ import { useMutation } from "@/lib/use-mutation";
 import { useResource } from "@/lib/use-resource";
 import { ErrorAlert, LoadingState } from "@/components/ui/feedback";
 import { fields } from "@/components/ui/form";
+import { WhatsAppPairing } from "./whatsapp-pairing";
 import { ChannelTemplates } from "./channel-templates";
 
 type Provider = ChannelAccount["provider"];
@@ -148,7 +149,13 @@ function ChannelRow({
 
 /** Telegram, WhatsApp Business и Instagram Direct: клиенты пишут, менеджеры
  * отвечают из CRM. */
-export function ChannelSettings({ root }: { root: string }) {
+export function ChannelSettings({
+  root,
+  branches,
+}: {
+  root: string;
+  branches: { id: string; name: string }[];
+}) {
   const channels = useResource<{ items: ChannelAccount[] }>(`${root}/channels`);
   const [provider, setProvider] = useState<Provider | "">("");
   const [created, setCreated] = useState<ChannelAccount | null>(null);
@@ -160,27 +167,40 @@ export function ChannelSettings({ root }: { root: string }) {
         <h2>Мессенджеры</h2>
       </div>
       <p className="card-intro">
-        Подключите бота Telegram, номер WhatsApp Business или Instagram Direct:
-        первое сообщение клиента создаёт заявку во «Входящих», а менеджер
+        Подключите рабочий номер WhatsApp, бота Telegram или Instagram Direct.
+        Первое сообщение клиента создаёт заявку во «Входящих», а менеджер
         отвечает прямо из карточки. Ключи хранятся зашифрованными и больше не
         показываются.
       </p>
+      <WhatsAppPairing
+        key={root}
+        root={root}
+        branches={branches}
+        accounts={
+          channels.data?.items.filter((a) => a.provider === "waha") || []
+        }
+        reload={channels.reload}
+      />
       <ErrorAlert message={channels.error} onRetry={channels.reload} />
       {!channels.data ? (
         <LoadingState />
       ) : (
-        channels.data.items.map((account) => (
-          <ChannelRow
-            key={`${account.id}-${account.version}`}
-            root={root}
-            account={account}
-            templatesOpen={templatesOf === account.id}
-            onToggleTemplates={() =>
-              setTemplatesOf((open) => (open === account.id ? "" : account.id))
-            }
-            onSaved={channels.reload}
-          />
-        ))
+        channels.data.items
+          .filter((a) => a.provider !== "waha")
+          .map((account) => (
+            <ChannelRow
+              key={`${account.id}-${account.version}`}
+              root={root}
+              account={account}
+              templatesOpen={templatesOf === account.id}
+              onToggleTemplates={() =>
+                setTemplatesOf((open) =>
+                  open === account.id ? "" : account.id,
+                )
+              }
+              onSaved={channels.reload}
+            />
+          ))
       )}
       {created?.verify_token && (
         <div className="alert success channel-setup">

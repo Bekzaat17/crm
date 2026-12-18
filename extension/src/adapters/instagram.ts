@@ -17,15 +17,32 @@ export const instagramReader: ConversationReader = {
   read(document) {
     const threadId = document.location.pathname.split("/")[3];
     if (!threadId) throw new ReadError("Откройте диалог в Instagram Direct.");
-    const grid = document.querySelector<HTMLElement>("[role='grid']");
+    const grids = Array.from(
+      document.querySelectorAll<HTMLElement>("[role='grid']"),
+    ).filter(
+      (node) => node.clientWidth > 0 && node.querySelector("[role='row']"),
+    );
+    if (grids.length > 1)
+      throw new ReadError(
+        "Несколько списков сообщений Instagram. Импорт приостановлен.",
+      );
+    const grid = grids[0];
     if (!grid) throw new ReadError("Откройте диалог в Instagram Direct.");
     const middle = grid.getBoundingClientRect().left + grid.clientWidth / 2;
     const rows = Array.from(grid.querySelectorAll<HTMLElement>("[role='row']"));
     const messages: ImportMessage[] = rows
       .map((row) => {
-        const text = row.innerText.trim();
-        const bubble = row.querySelector<HTMLElement>("div[dir='auto']") || row;
+        const bubble = row.querySelector<HTMLElement>("div[dir='auto']");
+        if (!bubble)
+          throw new ReadError(
+            "Не удалось прочитать строку Instagram. Импорт приостановлен.",
+          );
+        const text = bubble.innerText.trim();
         const rect = bubble.getBoundingClientRect();
+        if (!rect.width || Math.abs(rect.left + rect.width / 2 - middle) < 8)
+          throw new ReadError(
+            "Неясно, кто отправил сообщение Instagram. Импорт приостановлен.",
+          );
         return {
           direction: rect.left + rect.width / 2 > middle ? "out" : "in",
           author: "",

@@ -1,4 +1,5 @@
 from crm.channels.serializers import reply_options
+from crm.sales.followup import can_reply_to
 
 from .models import Message
 
@@ -45,17 +46,25 @@ def _last_inbound_at(messages):
 
 def conversation_data(conversation, limit=200):
     # Сообщения и импорты предзагружены в selectors.lead_conversations.
-    messages = list(conversation.messages.all())
-    total = len(messages)
+    messages = list(reversed(conversation.recent_messages))
+    total = conversation.total_messages
     return {
         "id": str(conversation.id),
         "source": conversation.source,
         "source_label": conversation.get_source_display(),
         "title": conversation.title,
+        "waha": bool(
+            conversation.account_id and conversation.account.provider == "waha"
+        ),
         "channel": conversation.account.name if conversation.account_id else "",
-        **reply_options(conversation.account, _last_inbound_at(messages)),
+        **reply_options(
+            conversation.account
+            if conversation.account_id and can_reply_to(conversation.lead, conversation)
+            else None,
+            conversation.last_inbound,
+        ),
         "message_count": total,
-        "messages": [message_data(m) for m in messages[max(0, total - limit) :]],
+        "messages": [message_data(m) for m in messages[-limit:]],
         "imports": [
             {
                 "created_at": b.created_at.isoformat(),
@@ -64,7 +73,7 @@ def conversation_data(conversation, limit=200):
                 "note": b.history_note,
                 "by": b.imported_by.name,
             }
-            for b in list(conversation.imports.all())[:10]
+            for b in conversation.recent_imports
         ],
     }
 

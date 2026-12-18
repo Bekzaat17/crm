@@ -1,4 +1,6 @@
 "use client";
+import { PageControls } from "@/components/ui/page-controls";
+import { formatDateTime } from "@/lib/format";
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -20,6 +22,10 @@ export function ClientDetail() {
   const { root, base, organization } = useCompany();
   const path = `${root}/clients/${clientId}`;
   const client = useResource<ClientRecord>(path);
+  const [page, setPage] = useState(1);
+  const history = useResource<ClientRecord>(
+    page > 1 ? `${path}?page=${page}` : null,
+  );
   const meta = useResource<PipelineMeta>(`${root}/pipeline`);
   const [creatingLead, setCreatingLead] = useState(false);
   const save = useMutation(client.reload);
@@ -28,6 +34,7 @@ export function ClientDetail() {
     return <ErrorAlert message={client.error} onRetry={client.reload} />;
   if (!client.data) return <LoadingState />;
   const record = client.data;
+  const entry = page === 1 ? record : history.data;
   return (
     <>
       <PageHeading
@@ -36,7 +43,10 @@ export function ClientDetail() {
         description="Карточка клиента, контактные лица и обращения."
         actions={
           <>
-            <Link className="button secondary" href={`${base}/clients`}>
+            <Link
+              className="button secondary"
+              href={`${base}/clients${record.hidden ? "?hidden=1" : ""}`}
+            >
               <ArrowLeft size={16} /> К списку
             </Link>
             <button
@@ -70,6 +80,26 @@ export function ClientDetail() {
               Сохранить карточку
             </button>
           </form>
+          <button
+            className="text-button sales-section"
+            disabled={save.busy}
+            onClick={() => {
+              if (
+                record.hidden ||
+                window.confirm(
+                  "Убрать клиента только из вашего списка? Обращения, задачи и поиск сохранятся. Вернуть карточку можно через «Скрытые мной».",
+                )
+              )
+                void save.run(() =>
+                  api(path, {
+                    version: record.version,
+                    hidden: !record.hidden,
+                  }),
+                );
+            }}
+          >
+            {record.hidden ? "Вернуть в мой список" : "Убрать из моего списка"}
+          </button>
         </article>
         <div>
           <article className="card">
@@ -104,20 +134,31 @@ export function ClientDetail() {
           </article>
           <article className="card sales-section">
             <h3>Обращения клиента</h3>
-            {record.leads?.length ? (
-              record.leads.map((lead) => (
+            <ErrorAlert message={history.error} onRetry={history.reload} />
+            {page > 1 && history.loading ? (
+              <LoadingState />
+            ) : entry?.leads?.length ? (
+              entry?.leads?.map((lead) => (
                 <Link
                   className="client-lead"
                   key={lead.id}
                   href={`${base}/leads/${lead.id}`}
                 >
                   <strong>{lead.title}</strong>
-                  <span>{lead.stage_label}</span>
+                  <span>
+                    {lead.stage_label} · {formatDateTime(lead.created_at)}
+                  </span>
                 </Link>
               ))
             ) : (
               <p className="small muted">Обращений пока нет.</p>
             )}
+            <PageControls
+              page={page}
+              onPage={setPage}
+              total={record.leads_total || 0}
+              more={!!entry?.leads_more}
+            />
           </article>
         </div>
       </div>

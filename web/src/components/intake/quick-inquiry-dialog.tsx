@@ -1,4 +1,5 @@
 "use client";
+import { ContactPreferences } from "./contact-preferences";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -213,6 +214,22 @@ export function QuickInquiryDialog({
             </select>
           </label>
         </div>
+        {meta.branches.length > 1 && (
+          <label>
+            Филиал
+            <select name="branch_id" required defaultValue="">
+              <option disabled value="">
+                Выберите филиал
+              </option>
+              {meta.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <ContactPreferences hasCaller={!!relationship} />
         <label>
           Что случилось
           <textarea

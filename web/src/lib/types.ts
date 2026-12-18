@@ -64,6 +64,7 @@ export type Contact = {
 };
 
 export type ClientRecord = {
+  hidden?: boolean;
   id: string;
   name: string;
   phone: string;
@@ -73,6 +74,8 @@ export type ClientRecord = {
   version: number;
   contacts?: Contact[];
   leads?: LeadRecord[];
+  leads_total?: number;
+  leads_more?: boolean;
 };
 
 export type Activity = {
@@ -84,6 +87,15 @@ export type Activity = {
 };
 
 export type LeadRecord = {
+  tasks?: Task[];
+  task_count?: number;
+  language: string;
+  preferred_channel: string;
+  contact_target: string;
+  contact_hours: string;
+  deferred_until: string;
+  waiting_branch_id: string;
+  waiting_branch_name: string;
   id: string;
   title: string;
   client_id: string;
@@ -110,11 +122,14 @@ export type LeadRecord = {
   refusal_reason: string;
   next_contact_at: string;
   first_response_at: string;
+  repeat_chats?: { id: string; label: string }[];
   awaiting_reply_since: string;
   created_at: string;
   version: number;
   updated_at: string;
   activities?: Activity[];
+  activities_total?: number;
+  activities_more?: boolean;
   client_contacts?: Pick<Contact, "id" | "name" | "relationship">[];
 };
 
@@ -169,7 +184,9 @@ export type Task = {
   client_name: string;
   assignee_name: string;
   due_at: string;
+  cancelled: boolean;
   completed: boolean;
+  aftercare: boolean;
   overdue: boolean;
   version: number;
 };
@@ -237,7 +254,27 @@ export type WebForm = {
   created_at: string;
 };
 
+export type CreditScope = "company" | "manager" | "consultant" | "employee";
 export type AssistantInfo = {
+  allowed: string[];
+  features: Record<string, boolean>;
+  feature_limits: Record<string, number>;
+  consultant_enabled: boolean;
+  can_draft: boolean;
+  budget: {
+    balance: number;
+    limits: Record<CreditScope, number>;
+    used: Record<CreditScope, number>;
+    prices: Record<string, number | null>;
+    history?: {
+      id: number;
+      amount: number;
+      label: string;
+      actor: string;
+      action: string;
+      at: string;
+    }[];
+  };
   configured: boolean;
   provider: string;
   external: boolean;
@@ -259,8 +296,13 @@ export type AssistantResult = {
 };
 
 export type AssistantRun = {
+  source_version: number | null;
+  applied: boolean;
+  undone: boolean;
+  contacted: boolean;
+  credits: number;
   id: string;
-  kind: "analysis" | "call";
+  kind: "analysis" | "call" | "quality" | "summary";
   kind_label: string;
   status: "pending" | "sending" | "retry" | "done" | "failed";
   status_label: string;
@@ -310,8 +352,10 @@ export type WhatsAppTemplate = { name: string; language: string; text: string };
 export type ReplyTemplate = WhatsAppTemplate & { variables: number };
 
 export type ChannelAccount = {
+  auto_reply: boolean;
+  last_checked: string | null;
   id: string;
-  provider: "telegram_bot" | "whatsapp_cloud" | "instagram_login";
+  provider: "telegram_bot" | "whatsapp_cloud" | "instagram_login" | "waha";
   provider_label: string;
   name: string;
   external_id: string;

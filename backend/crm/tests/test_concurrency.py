@@ -129,7 +129,7 @@ class ConcurrencyTests(TransactionTestCase):
 
         stages = [
             str(org.pipeline_stages.get(name=name).id)
-            for name in ("Мотивация", "Консультация")
+            for name in ("Согласовали поступление", "Связались")
         ]
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(update, stages))
@@ -185,3 +185,53 @@ class ConcurrencyTests(TransactionTestCase):
         self.assertCountEqual(results, [str(job.id), None])
         job.refresh_from_db()
         self.assertEqual(job.attempt_count, 1)
+
+    def test_last_ai_credit(self):
+        from crm.assistant import credits, services
+        from crm.models import AssistantSettings, Branch, Client, Lead
+
+        org = Organization.objects.create(name="Проверка бюджета")
+        prepare_company(org)
+        AssistantSettings.objects.create(
+            organization=org, enabled=True, company_limit=1
+        )
+        branch = Branch.objects.create(organization=org, name="Филиал")
+        jobs = []
+        for i in range(2):
+            actor = User.objects.create_user(
+                email=f"test{i}@credit.test", name="Тест", password="Sales-River-5748!"
+            )
+            member = Membership.objects.create(
+                organization=org, user=actor, role="manager"
+            )
+            client = Client.objects.create(
+                organization=org, created_by=actor, name="Тестовый клиент"
+            )
+            lead = Lead.objects.create(
+                organization=org,
+                client=client,
+                assignee=member,
+                stage=org.pipeline_stages.first(),
+                branch=branch,
+                title="Тест",
+            )
+            jobs.append((actor, lead))
+        barrier = Barrier(2)
+
+        def request(pair):
+            actor, lead = pair
+            try:
+                barrier.wait(timeout=10)
+                services.request_analysis(actor, org.pk, lead.pk)
+                return 201
+            except ApiError as exc:
+                return exc.status
+            finally:
+                connections.close_all()
+
+        with (
+            self.settings(CRM_AI={"provider": "ollama", "model": "test"}),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            self.assertCountEqual(list(pool.map(request, jobs)), [201, 409])
+        self.assertEqual(credits.snapshot(org.pk, actor.pk)["balance"], 99)

@@ -142,7 +142,8 @@ class AvailabilityTests(AssistantFixtures):
         self.assertEqual(response.status_code, 409)
         self.assertIn("внешний", response.json()["error"])
         self.enable(allow_external=True)
-        self.assertEqual(self.analyze().status_code, 201)
+        # Согласие не заменяет тариф оператора.
+        self.assertEqual(self.analyze().status_code, 409)
 
     @override_settings(CRM_AI=OLLAMA)
     def test_repeated_request_reuses_pending_run(self):
@@ -315,7 +316,7 @@ class StubOpenAI:
 class AdapterTests(SimpleTestCase):
     schema = {"type": "object"}
 
-    def test_anthropic_requests_schema_and_fallback(self):
+    def test_anthropic_requests_schema_without_fallback(self):
         client = StubAnthropic()
         model = AnthropicTextModel(client, "claude-opus-5-5")
         self.assertEqual(
@@ -323,8 +324,8 @@ class AdapterTests(SimpleTestCase):
         )
         call = client.calls[0]
         self.assertEqual(call["model"], "claude-opus-5-5")
-        self.assertEqual(call["fallbacks"], "default")
-        self.assertEqual(call["betas"], ["server-side-fallback-2026-07-01"])
+        self.assertNotIn("fallbacks", call)
+        self.assertNotIn("betas", call)
         self.assertEqual(
             call["output_config"]["format"],
             {"type": "json_schema", "schema": self.schema},

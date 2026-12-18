@@ -1,4 +1,5 @@
 "use client";
+import { ContactPreferences } from "@/components/intake/contact-preferences";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, errorMessage } from "@/lib/api";
@@ -105,6 +106,7 @@ export function NewLeadDialog({
             placeholder="Например, первичная консультация"
           />
         </label>
+        <ContactPreferences hasCaller={false} />
         <LeadProfileFields meta={meta} />
         <div className="form-grid">
           <label>

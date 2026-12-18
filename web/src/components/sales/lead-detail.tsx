@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { formatDateTime } from "@/lib/format";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { LeadRecord, PipelineMeta } from "@/lib/types";
@@ -33,15 +34,34 @@ export function LeadDetail() {
     );
   if (!lead.data || !meta.data) return <LoadingState />;
   const record = lead.data;
+  const closed = record.stage_kind !== "open";
+  const scope = closed
+    ? "archive"
+    : record.deferred_until
+      ? "deferred"
+      : record.waiting_branch_id
+        ? "waiting"
+        : "";
+  const note = closed
+    ? ""
+    : record.deferred_until
+      ? ` · Возврат ${formatDateTime(record.deferred_until)}`
+      : record.waiting_branch_id
+        ? ` · Ожидание места · ${record.waiting_branch_name}`
+        : "";
   return (
     <>
       <PageHeading
         eyebrow={organization.name}
         title={record.title}
-        description={`${record.stage_label} · ${record.assignee_name}`}
+        description={`${record.stage_label} · ${record.assignee_name}${note}`}
         actions={
-          <Link className="button secondary" href={`${base}/leads`}>
-            <ArrowLeft size={16} /> К воронке
+          <Link
+            className="button secondary"
+            href={`${base}/leads${scope ? "?scope=" + scope : ""}`}
+          >
+            <ArrowLeft size={16} />{" "}
+            {closed ? "К архиву" : scope ? "К списку" : "К воронке"}
           </Link>
         }
       />
@@ -51,6 +71,20 @@ export function LeadDetail() {
       >
         Карточка клиента: {record.client_name} <ArrowRight size={14} />
       </Link>
+      <details
+        id="admission"
+        key={record.id + "-" + record.version}
+        className="card sales-section optional-panel"
+        open={record.stage_kind === "admitted"}
+      >
+        <summary>Поступление · резидент и СОЗА</summary>
+        <Admission
+          root={root}
+          lead={record}
+          canSend={meta.data.can_send}
+          onSaved={lead.reload}
+        />
+      </details>
       <article className="card sales-section">
         <h3>Звонок</h3>
         <PhoneLinks lead={record} />
@@ -67,20 +101,15 @@ export function LeadDetail() {
         root={root}
         lead={record}
         meta={meta.data}
-        onSaved={lead.reload}
+        onSaved={() => {
+          lead.reload();
+          window.scrollTo(0, 0);
+        }}
       />
       <LeadAftercare lead={record} onChanged={lead.reload} />
-      <article className="card sales-section">
-        <Admission
-          root={root}
-          lead={record}
-          canSend={meta.data.can_send}
-          onSaved={lead.reload}
-        />
-      </article>
       <LeadConversations
         root={root}
-        path={`${root}/leads/${record.id}/conversations`}
+        path={`${root}/leads/${record.id}/conversations?v=${record.version}`}
         onReplied={lead.reload}
       />
       <LeadScenarioRuns

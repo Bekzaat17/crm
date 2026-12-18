@@ -65,14 +65,16 @@ export function TaskCalendar({
   root,
   base,
   kind,
+  mine,
 }: {
+  mine: boolean;
   root: string;
   base: string;
   kind: string;
 }) {
   // Пусто — текущая неделя по часовому поясу CRM.
   const [start, setStart] = useState("");
-  const query = new URLSearchParams({ start, kind });
+  const query = new URLSearchParams({ start, kind, mine: mine ? "1" : "" });
   const week = useResource<TaskWeek>(`${root}/calendar?${query}`, {
     refreshMs: 60000,
   });
@@ -125,7 +127,7 @@ export function TaskCalendar({
                   <WeekTask
                     key={task.id}
                     task={task}
-                    href={`${base}/leads/${task.lead_id}`}
+                    href={`${base}/leads/${task.lead_id}${task.aftercare ? "#aftercare" : ""}`}
                     showKind={!kind}
                   />
                 ))

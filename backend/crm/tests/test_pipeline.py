@@ -36,7 +36,7 @@ class PipelineTests(SalesFixtures):
 
     def test_foreign_company_stage_is_rejected(self):
         lead = self.lead()
-        foreign_stage = self.stage("Мотивация", self.foreign)
+        foreign_stage = self.stage("Согласовали поступление", self.foreign)
         response = self.post(
             self.url(f"leads/{lead.id}"), {"stage": foreign_stage, "version": 1}
         )
@@ -55,11 +55,14 @@ class PipelineTests(SalesFixtures):
         )
         self.assertEqual(wrong.status_code, 400)
         response = self.post(
-            self.stages_url(f"{source}/archive"), {"move_to": self.stage("Мотивация")}
+            self.stages_url(f"{source}/archive"),
+            {"move_to": self.stage("Согласовали поступление")},
         )
         self.assertEqual(response.json()["moved_leads"], 1)
         lead.refresh_from_db()
-        self.assertEqual((lead.stage.name, lead.version), ("Мотивация", 2))
+        self.assertEqual(
+            (lead.stage.name, lead.version), ("Согласовали поступление", 2)
+        )
         self.assertTrue(
             LeadActivity.objects.filter(
                 lead=lead, text__contains="архивирован"
@@ -92,9 +95,9 @@ class PipelineTests(SalesFixtures):
         self.assertEqual(response.json()["items"][0]["name"], "Отказ")
 
     def test_restore_rejects_duplicate_active_name(self):
-        stage = self.stage("Консультация")
+        stage = self.stage("Связались")
         self.post(self.stages_url(f"{stage}/archive"), {})
-        self.post(self.stages_url(), {"name": "Консультация", "kind": "open"})
+        self.post(self.stages_url(), {"name": "Связались", "kind": "open"})
         response = self.post(self.stages_url(f"{stage}/restore"), {})
         self.assertEqual(response.status_code, 409)
 

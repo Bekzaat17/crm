@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { HeartHandshake } from "lucide-react";
 import { api } from "@/lib/api";
@@ -144,9 +144,14 @@ export function LeadAftercare({
     onChanged();
   };
   const current = data.data?.case;
+  const caseId = current?.id;
+  useEffect(() => {
+    if (caseId && window.location.hash === "#aftercare")
+      document.getElementById("aftercare")?.scrollIntoView();
+  }, [caseId]);
   if (!current && lead.stage_kind !== "admitted") return null;
   return (
-    <article className="card sales-section">
+    <article id="aftercare" className="card sales-section">
       <h3 className="icon-heading">
         <HeartHandshake size={16} aria-hidden /> Сопровождение после выписки
       </h3>

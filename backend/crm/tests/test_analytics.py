@@ -25,28 +25,29 @@ class AnalyticsTests(SalesFixtures):
 
     def test_stage_changes_are_recorded(self):
         lead = self.lead()
-        self.move(lead, "Консультация")
-        self.move(lead, "Консультация")  # без перехода записи нет
+        self.move(lead, "Связались")
+        self.move(lead, "Связались")  # без перехода записи нет
         names = [
             (c.from_stage and c.from_stage.name, c.to_stage.name)
             for c in LeadStageChange.objects.filter(lead=lead).order_by("id")
         ]
-        self.assertEqual(names, [(None, "Новое"), ("Новое", "Консультация")])
+        self.assertEqual(names, [(None, "Новое"), ("Новое", "Связались")])
 
     def test_archive_records_move(self):
         lead = self.lead()
         self.post(
             self.url(f"stages/{self.stage('Новое')}/archive"),
-            {"move_to": self.stage("Мотивация")},
+            {"move_to": self.stage("Согласовали поступление")},
         )
         last = LeadStageChange.objects.filter(lead=lead).latest("id")
         self.assertEqual(
-            (last.from_stage.name, last.to_stage.name), ("Новое", "Мотивация")
+            (last.from_stage.name, last.to_stage.name),
+            ("Новое", "Согласовали поступление"),
         )
 
     def test_totals_sources_and_reasons(self):
         admitted = self.lead(source="Instagram")
-        self.move(admitted, "Консультация")
+        self.move(admitted, "Связались")
         self.move(admitted, "Поступил")
         refused = self.lead(source="Instagram ")
         self.move(refused, "Отказ", refusal_reason="Дорого")
@@ -83,6 +84,23 @@ class AnalyticsTests(SalesFixtures):
         totals = self.report().json()["totals"]
         self.assertEqual((totals["created"], totals["admitted"]), (0, 1))
         self.assertIsNone(totals["conversion"])
+
+    def test_conversion_only_counts_admissions_from_new_leads(self):
+        for _ in range(2):
+            old = self.lead(source="Instagram")
+            Lead.objects.filter(pk=old.pk).update(
+                created_at=timezone.now() - timedelta(days=60)
+            )
+            self.move(old, "Поступил")
+        self.lead(source="Instagram")
+        current = self.lead(source="Instagram")
+        self.move(current, "Поступил")
+        data = self.report().json()
+        manager = next(row for row in data["team"] if row["id"] == str(self.member.pk))
+        for row in (data["totals"], data["sources"][0], manager):
+            self.assertEqual(
+                (row["created"], row["admitted"], row["conversion"]), (2, 3, 0.5)
+            )
 
     def test_repeated_refusal_counts_once(self):
         lead = self.lead()

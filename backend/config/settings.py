@@ -66,6 +66,8 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            # Панель и фоновый импорт одновременно обновляют счётчик запросов.
+            "OPTIONS": {"transaction_mode": "IMMEDIATE"},
         }
     }
 
@@ -163,3 +165,11 @@ TRUSTED_PROXIES = tuple(
     for x in os.getenv("CRM_TRUSTED_PROXIES", "127.0.0.1,::1").split(",")
     if x.strip()
 )
+
+# Только серверные адреса выделенных экземпляров WAHA Core.
+WAHA_NODES = os.getenv("CRM_WAHA_NODES", "{}")
+WAHA_CALLBACK = os.getenv("CRM_WAHA_CALLBACK", FRONTEND_URL).rstrip("/")
+
+# Денежные лимиты задаются оператором и не редактируются компаниями.
+AI_POLICY = os.getenv("CRM_AI_POLICY", "{}")
+AI_BRIDGE_KEYS = os.getenv("CRM_AI_BRIDGE_KEYS", "{}")

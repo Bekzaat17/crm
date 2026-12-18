@@ -5,7 +5,7 @@ import { formatDateTime } from "@/lib/format";
 import { useInterval } from "@/lib/use-interval";
 import { useMutation } from "@/lib/use-mutation";
 import { useResource } from "@/lib/use-resource";
-import type { ReplyTemplate } from "@/lib/types";
+import type { AssistantInfo, ReplyTemplate } from "@/lib/types";
 import { ErrorAlert } from "@/components/ui/feedback";
 import { TemplateReply } from "./template-reply";
 
@@ -16,7 +16,8 @@ type ChatMessage = {
   sent_at: string | null;
   text: string;
   has_attachment: boolean;
-  delivery: "" | "pending" | "sending" | "retry" | "sent" | "failed";
+  delivery:
+    "" | "pending" | "sending" | "retry" | "sent" | "failed" | "unknown";
 };
 
 type Conversation = {
@@ -24,6 +25,7 @@ type Conversation = {
   source_label: string;
   title: string;
   channel: string;
+  waha: boolean;
   can_reply: boolean;
   window_open: boolean;
   closed_hint: string;
@@ -37,6 +39,7 @@ const DELIVERY: Record<string, string> = {
   pending: "Отправляется…",
   sending: "Отправляется…",
   retry: "Повтор отправки…",
+  unknown: "Проверьте отправку на телефоне",
   failed: "Не отправлено",
 };
 
@@ -63,6 +66,67 @@ function Message({ message }: { message: ChatMessage }) {
   );
 }
 
+function Draft({
+  path,
+  price,
+  insert,
+}: {
+  path: string;
+  price: number;
+  insert: (text: string) => void;
+}) {
+  const [id, setId] = useState("");
+  const start = useMutation();
+  const result = useResource<{ status: string; text: string }>(
+    id ? path + "?run=" + id : null,
+  );
+  const pending =
+    !!id &&
+    !result.error &&
+    !["done", "failed"].includes(result.data?.status ?? "");
+  useInterval(result.reload, pending && !result.loading ? 2500 : null);
+  return (
+    <div>
+      <button
+        type="button"
+        className="text-button"
+        disabled={pending || start.busy}
+        onClick={() =>
+          void start.run(async () => {
+            const r = await api<{ id: string }>(path, { credits: price });
+            setId(r.id);
+          })
+        }
+      >
+        {pending ? "Готовим черновик…" : "Черновик ИИ · до " + price + " кр."}
+      </button>
+      <ErrorAlert message={start.error || result.error} />
+      {!result.error &&
+        result.data?.status === "done" &&
+        (result.data.text ? (
+          <>
+            <p>{result.data.text}</p>
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => {
+                insert(result.data!.text);
+                setId("");
+              }}
+            >
+              Вставить и проверить
+            </button>
+          </>
+        ) : (
+          <p>Ответьте лично. ИИ не предложил безопасный ответ.</p>
+        ))}
+      {result.data?.status === "failed" && (
+        <p>Черновик не готов. Проверьте расходы и лимиты.</p>
+      )}
+    </div>
+  );
+}
+
 function ReplyBox({
   root,
   conversation,
@@ -73,6 +137,10 @@ function ReplyBox({
   onSent: () => void;
 }) {
   const [text, setText] = useState("");
+  const info = useResource<AssistantInfo>(
+    conversation.waha ? root + "/assistant" : null,
+  );
+  const price = info.data?.can_draft && info.data.budget.prices.draft;
   const { busy, error, run } = useMutation(onSent);
   return (
     <form
@@ -89,6 +157,14 @@ function ReplyBox({
       <label className="sr-only" htmlFor={`reply-${conversation.id}`}>
         Ответ клиенту
       </label>
+      {!text && price && (
+        <Draft
+          key={conversation.messages.at(-1)?.id}
+          path={root + "/conversations/" + conversation.id + "/draft"}
+          price={price}
+          insert={setText}
+        />
+      )}
       <textarea
         id={`reply-${conversation.id}`}
         rows={2}
@@ -139,6 +215,24 @@ export function LeadConversations({
   onReplied: () => void;
 }) {
   const { data, error, reload } = useResource<{ items: Conversation[] }>(path);
+  const [history, setHistory] = useState<Record<string, ChatMessage[]>>({});
+  const load = useMutation();
+  function boundary(c: Conversation) {
+    return c.id + "-" + c.messages[0]?.id;
+  }
+  function older(c: Conversation) {
+    const cursor = (history[boundary(c)] || [])[0] || c.messages[0];
+    if (!cursor) return;
+    void load.run(async () => {
+      const page = await api<{ items: ChatMessage[] }>(
+        path + "?before=" + cursor.id,
+      );
+      setHistory((h) => ({
+        ...h,
+        [boundary(c)]: [...page.items, ...(h[boundary(c)] || [])],
+      }));
+    });
+  }
   const sending = data?.items.some((c) =>
     c.messages.some((m) =>
       ["pending", "sending", "retry"].includes(m.delivery),
@@ -168,10 +262,30 @@ export function LeadConversations({
               ` Последний импорт: ${conversation.imports[0].note}.`}
           </p>
           <div className="chat">
-            {conversation.messages.map((m) => (
+            {conversation.message_count >
+              conversation.messages.length +
+                (history[boundary(conversation)]?.length || 0) && (
+              <button
+                className="text-button"
+                disabled={load.busy}
+                onClick={() => older(conversation)}
+              >
+                Показать более ранние сообщения
+              </button>
+            )}
+            <ErrorAlert message={load.error} />
+            {[
+              ...(history[boundary(conversation)] || []),
+              ...conversation.messages,
+            ].map((m) => (
               <Message key={m.id} message={m} />
             ))}
           </div>
+          {conversation.channel && !conversation.can_reply && (
+            <p className="small muted">
+              Для ответа проверьте условия связи и подключение канала.
+            </p>
+          )}
           {conversation.can_reply && (
             <Reply
               root={root}

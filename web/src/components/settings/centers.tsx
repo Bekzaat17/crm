@@ -14,6 +14,7 @@ type Center = {
   endpoint: string;
   has_key: boolean;
   verified: boolean;
+  dependency_types: { code: string; name: string }[] | null;
   is_active: boolean;
   version: number;
 };
@@ -41,6 +42,15 @@ function CenterCard({
         </span>
       </div>
       <p className="integration-address">{center.endpoint}</p>
+      {center.verified && (
+        <p className="small muted">
+          {center.dependency_types
+            ? "Видов зависимости в справочнике: " +
+              center.dependency_types.length +
+              ". Повторите проверку после изменений в центре."
+            : "Обновите RehubPro и повторите проверку подключения для передачи в СОЗА."}
+        </p>
+      )}
       <ErrorAlert message={error} />
       <form
         className="auth-form"

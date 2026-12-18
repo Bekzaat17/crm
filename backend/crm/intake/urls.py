@@ -5,6 +5,7 @@ from . import views
 company = "organizations/<uuid:organization_id>"
 
 urlpatterns = [
+    path(f"{company}/inbox/<uuid:lead_id>/repeat/", views.repeat_inquiry),
     path(f"{company}/inbox/", views.inbox),
     path(f"{company}/inquiries/", views.take_inquiry),
     path(f"{company}/inquiries/lookup/", views.lookup),

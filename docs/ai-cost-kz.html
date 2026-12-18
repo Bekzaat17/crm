@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RehubPro · Стоимость ИИ</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font: 16px/1.5 system-ui;
+      background: #f1f5f4;
+      color: #163733;
+      margin: 0;
+    }
+    main {
+      max-width: 920px;
+      margin: auto;
+      padding: 32px 16px;
+    }
+    h1 {
+      font-size: clamp(25px, 4vw, 36px);
+      letter-spacing: -1px;
+      margin: 8px 0;
+    }
+    p,
+    small {
+      color: #466460;
+    }
+    section,
+    article {
+      padding: 22px;
+      background: white;
+      border-radius: 18px;
+    }
+    div {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+    }
+    article {
+      background: #103e39;
+      color: white;
+    }
+    article p,
+    article small {
+      color: #c2e6dd;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 10px 0;
+    }
+    input {
+      width: 92px;
+      padding: 7px;
+      font: inherit;
+      border: 1px solid #bbcfc9;
+      border-radius: 8px;
+    }
+    input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: #13856c;
+    }
+    b {
+      display: block;
+      font-size: 30px;
+      line-height: 1.2;
+      overflow-wrap: anywhere;
+    }
+    a {
+      color: #087362;
+    }
+    summary {
+      cursor: pointer;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid #c2e6dd55;
+      margin: 18px 0;
+    }
+    details {
+      margin-top: 20px;
+    }
+    article b:first-of-type {
+      color: #93f0c9;
+    }
+    @media (max-width: 670px) {
+      div {
+        grid-template-columns: 1fr;
+      }
+      main {
+        padding: 18px 10px;
+      }
+    }
+  </style>
+  <main>
+    <strong>RehubPro / Казахстан</strong>
+    <h1>Сколько стоит ИИ для одного центра</h1>
+    <p>
+      Расчёт за месяц. Можно отключить любого помощника и сравнить расходы на
+      одной и той же нагрузке.
+    </p>
+    <div>
+      <section>
+        <label
+          >Обращений в месяц<input
+            id="n"
+            type="number"
+            value="500"
+            min="0"
+            max="1000000"
+        /></label>
+        <label
+          ><strong>Переписка</strong><input type="checkbox" id="chat" checked
+        /></label>
+        <label
+          >Доля диалогов с ИИ, %<input
+            id="share"
+            type="number"
+            min="0"
+            max="100"
+            value="100"
+        /></label>
+        <label
+          >Ответов ИИ на диалог<input
+            id="answers"
+            type="number"
+            min="0"
+            value="6"
+        /></label>
+        <label
+          ><strong>Карточка и задачи</strong
+          ><input id="crm" type="checkbox" checked
+        /></label>
+        <label
+          >Разборов на обращение<input
+            id="runs"
+            type="number"
+            min="0"
+            value="2"
+        /></label>
+        <label
+          >Цена кредита, ₸<input
+            id="unit"
+            type="number"
+            min="0"
+            value="4"
+            step=".1"
+        /></label>
+        <label
+          >Лимит компании, ₸<input id="cap" type="number" min="0" value="16000"
+        /></label>
+        <details>
+          <summary>Расчёт одного действия</summary>
+          <label
+            >Входных токенов<input id="tin" type="number" min="0" value="2500"
+          /></label>
+          <label
+            >Выходных токенов<input id="tout" type="number" min="0" value="250"
+          /></label>
+          <label
+            >Тенге за доллар<input
+              id="fx"
+              type="number"
+              min="0"
+              step=".01"
+              value="464.16"
+          /></label>
+        </details>
+      </section>
+      <article aria-live="polite">
+        <small>Полная потребность в кредитах</small><b id="credits"></b>
+        <p id="split"></p>
+        <small>Расход на OpenAI при полном объёме</small><b id="cost"></b>
+        <hr />
+        <small>Стоимость для центра при полном объёме</small><b id="price"></b>
+        <p id="factor"></p>
+        <hr />
+        <strong id="balance"></strong>
+        <p id="coverage"></p>
+      </article>
+    </div>
+    <p>
+      Один кредит за ответ или один разбор с обновлением карточки. Обычные
+      правила CRM бесплатны. По исчерпании баланса оставшиеся действия переходят
+      менеджеру. Калькулятор моделирует тариф, списаний нет.
+    </p>
+    <small
+      >Оценка на 18.12.2026.
+      <a href="https://developers.openai.com/api/docs/models/gpt-5.4-mini"
+        >GPT-5.4 mini</a
+      >
+      по $0,75 за миллион входных и $4,50 за миллион выходных токенов.
+      <a
+        href="https://nationalbank.kz/ru/exchangerates/ezhednevnye-oficialnye-rynochnye-kursy-valyut"
+        >Курс НБК</a
+      >. Без WhatsApp, аудио, налогов, повторных запросов, инфраструктуры и
+      поддержки.</small
+    >
+  </main>
+  <script>
+    const field = (id) => document.getElementById(id);
+    const read = (id) =>
+      Math.min(
+        Number(field(id).max || 10000000),
+        Math.max(0, field(id).valueAsNumber || 0),
+      );
+    const fmt = (n) => Math.round(n).toLocaleString("ru-RU");
+    const money = (n) => fmt(n) + " ₸";
+    function calculate() {
+      const a = field("chat").checked
+        ? Math.round(((read("n") * read("share")) / 100) * read("answers"))
+        : 0;
+      const b = field("crm").checked ? Math.round(read("n") * read("runs")) : 0;
+      const total = a + b,
+        cost =
+          (total * (read("tin") * 0.75 + read("tout") * 4.5) * read("fx")) /
+          1e6;
+      const price = total * read("unit"),
+        allowed = read("unit")
+          ? Math.min(total, Math.floor(read("cap") / read("unit")))
+          : total;
+      field("credits").textContent = fmt(total);
+      field("split").textContent =
+        fmt(a) + " на переписку · " + fmt(b) + " на карточки";
+      field("cost").textContent = money(cost);
+      field("price").textContent = money(price);
+      field("factor").textContent = cost
+        ? "Цена к затратам на модель ×" +
+          (price / cost).toFixed(2) +
+          " · разница " +
+          money(price - cost)
+        : "Нет расходов на модель";
+      field("balance").textContent =
+        total > allowed
+          ? "Лимита не хватит на " + fmt(total - allowed) + " действий"
+          : "Лимита хватает";
+      field("coverage").textContent =
+        "С учётом лимита можно выполнить " +
+        fmt(allowed) +
+        " действий за " +
+        money(allowed * read("unit"));
+    }
+    document.addEventListener("input", calculate);
+    calculate();
+  </script>
+</html>

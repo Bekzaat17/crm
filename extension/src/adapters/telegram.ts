@@ -26,6 +26,10 @@ function peerId(document: Document, container: Element) {
   const fromHash = decodeURIComponent(
     document.location.hash.replace(/^#/, ""),
   ).split("?")[0];
+  if (fromPage && /^-?\d+$/.test(fromHash) && fromPage !== fromHash)
+    throw new ReadError(
+      "Адрес и открытый чат Telegram не совпадают. Дождитесь загрузки.",
+    );
   const id = fromPage || fromHash;
   if (!id) throw new ReadError("Откройте диалог в Telegram Web.");
   return id;
@@ -40,7 +44,11 @@ function activeContainer(document: Document, versionA: boolean) {
   const visible = Array.from(document.querySelectorAll(selector)).filter(
     (el) => (el as HTMLElement).offsetParent !== null,
   );
-  const container = visible.at(-1) || document.querySelector(selector);
+  if (visible.length > 1)
+    throw new ReadError(
+      "Загружено несколько чатов Telegram. Импорт приостановлен.",
+    );
+  const container = visible[0];
   if (!container) throw new ReadError("Откройте диалог в Telegram Web.");
   return container;
 }
@@ -103,9 +111,14 @@ export const telegramReader: ConversationReader = {
   read(document) {
     const versionA = document.location.pathname.startsWith("/a");
     const container = activeContainer(document, versionA);
-    const messages = (
-      versionA ? readWebA(container) : readWebK(container)
-    ).filter((m) => m.text || m.has_attachment);
+    const messages = versionA ? readWebA(container) : readWebK(container);
+    if (
+      messages.some((m) => !m.external_id || (!m.text && !m.has_attachment))
+    ) {
+      throw new ReadError(
+        "Не удалось распознать сообщение Telegram. Обновите страницу и расширение.",
+      );
+    }
     if (!messages.length)
       throw new ReadError("В диалоге нет загруженных сообщений.");
     const title =

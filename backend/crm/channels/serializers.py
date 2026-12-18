@@ -7,6 +7,8 @@ def channel_data(account):
     """Ключи провайдера не возвращаются: только видимые сведения о канале."""
     return {
         "id": str(account.id),
+        "auto_reply": account.auto_reply,
+        "last_checked": account.last_checked,
         "provider": account.provider,
         "provider_label": account.get_provider_display(),
         "name": account.name,

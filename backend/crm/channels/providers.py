@@ -21,6 +21,7 @@ from crm.core.errors import ApiError
 from crm.core.tokens import digest
 from crm.notifications.telegram import BotApiClient, TelegramError
 
+from . import waha
 from .graph import GraphApiClient, GraphError, InstagramApiClient
 from .models import ChannelAccount
 
@@ -39,6 +40,8 @@ class Inbound:
     text: str
     sent_at: datetime
     has_attachment: bool
+    outgoing: bool = False
+    lid: str = ""
 
 
 class DeliveryError(Exception):
@@ -389,8 +392,97 @@ class InstagramKit(MetaKit):
             )
 
 
+class WahaKit(ChannelKit):
+    provider, source, label = Provider.WAHA, Source.WHATSAPP, "WhatsApp"
+
+    def default_transport(self):
+        return waha.Client(self.account)
+
+    def verify(self, headers, body):
+        signature = headers.get("X-Webhook-Hmac", "")
+        expected = hmac.new(
+            self.credentials["hook"].encode(), body, hashlib.sha512
+        ).hexdigest()
+        return (
+            isinstance(signature, str)
+            and signature.isascii()
+            and hmac.compare_digest(signature, expected)
+        )
+
+    def identify(self):
+        raise ApiError("Используйте подключение по QR.")
+
+    def parse(self, payload):
+        if (
+            not isinstance(payload, dict)
+            or payload.get("event") != "message.any"
+            or payload.get("session") != "default"
+        ):
+            return []
+        msg = payload.get("payload")
+        if not isinstance(msg, dict) or type(msg.get("fromMe")) is not bool:
+            return []
+        outgoing = msg["fromMe"]
+        if (
+            msg.get("isGroupStatus")
+            or msg.get("participant")
+            or (outgoing and msg.get("source") != "app")
+        ):
+            return []
+        # NOWEB отдаёт адрес личного диалога в from даже для ответа с телефона.
+        destination = msg.get("to") if outgoing else None
+        chat = _text(destination or msg.get("from"), 200)
+        match = re.fullmatch(r"([0-9]{6,20})@(c\.us|s\.whatsapp\.net|lid)", chat)
+        mid = _text(msg.get("id"), 200)
+        text = _text(msg.get("body"))
+        media = msg.get("hasMedia") is True
+        if not match or not mid or not (text or media):
+            return []
+        try:
+            at = datetime.fromtimestamp(int(msg["timestamp"]), UTC)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            return []
+        lid = chat if match[2] == "lid" else ""
+        phone = match[1] if match[2] != "lid" else ""
+        raw = msg.get("_data")
+        key = raw.get("key") if isinstance(raw, dict) else None
+        if isinstance(key, dict):
+            for field in ("remoteJid", "remoteJidAlt"):
+                jid = key.get(field)
+                if jid and re.fullmatch(r"[0-9]{6,20}@lid", str(jid)):
+                    if lid and lid != jid:
+                        return []
+                    lid = jid
+                    continue
+                if not jid:
+                    continue
+                candidate = waha.identity({"id": jid})
+                if not candidate or (phone and phone != candidate):
+                    return []
+                phone = candidate
+        if phone:
+            chat = phone + "@c.us"
+        name = (
+            _text(raw.get("pushName"), 120)
+            if isinstance(raw, dict) and not outgoing
+            else ""
+        )
+        return [Inbound(chat, mid, name, phone, text, at, media, outgoing, lid)]
+
+    def send(self, chat_id, text):
+        try:
+            response = self.transport.send(self.account.external_id, chat_id, text)
+        except ApiError as exc:
+            # Нет гарантии, что при потере ответа сообщение не было доставлено.
+            raise DeliveryError("waha_unconfirmed", False) from exc
+        mid = _text(response.get("id"), 200)
+        if not mid:
+            raise DeliveryError("waha_unconfirmed", False)
+        return mid
+
+
 KITS: dict[str, type[ChannelKit]] = {
-    kit.provider: kit for kit in (TelegramKit, WhatsAppKit, InstagramKit)
+    kit.provider: kit for kit in (TelegramKit, WhatsAppKit, InstagramKit, WahaKit)
 }
 
 

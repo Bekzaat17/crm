@@ -8,6 +8,8 @@
 
 import random
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import timedelta
 
 from django.db import transaction
@@ -23,15 +25,46 @@ def eligible(now):
     )
 
 
+_rotation = ContextVar("worker_rotation", default=None)
+
+
+@contextmanager
+def rotate_companies(paths):
+    """Позиция хранится отдельно в каждом исполнителе, без общей блокировки БД."""
+    token = _rotation.set((paths, {}))
+    try:
+        yield
+    finally:
+        _rotation.reset(token)
+
+
 def lock_next(queryset, now=None):
     """Следующая готовая запись под блокировкой строки; вызывать в транзакции."""
     now = now or timezone.now()
-    return (
-        queryset.select_for_update(skip_locked=True)
-        .filter(eligible(now))
-        .order_by("next_attempt_at", "pk")
-        .first()
+    rows = queryset.select_for_update(skip_locked=True, of=("self",)).filter(
+        eligible(now)
     )
+    rotation = _rotation.get()
+    model = queryset.model
+    if not rotation or model not in rotation[0]:
+        return rows.order_by("next_attempt_at", "pk").first()
+    from django.db.models import F
+
+    paths, cursors = rotation
+    field = paths[model]
+    rows = rows.annotate(queue_company=F(field)).order_by(
+        "queue_company", "next_attempt_at", "pk"
+    )
+    job = None
+    if model in cursors:
+        job = rows.filter(queue_company__gt=cursors[model]).first()
+    if not job:
+        job = rows.first()
+    if job and job.queue_company:
+        cursors[model] = job.queue_company
+    else:
+        cursors.pop(model, None)
+    return job
 
 
 def take_lease(job, seconds, now=None):

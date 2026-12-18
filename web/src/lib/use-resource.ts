@@ -17,6 +17,15 @@ export function useResource<T>(path: string | null, options: Options = {}) {
   const [status, setStatus] = useState(0);
   const [loading, setLoading] = useState(Boolean(path));
   const [revision, setRevision] = useState(0);
+  // Не показываем предыдущую карточку или результаты другого фильтра при смене адреса.
+  const [previousPath, setPreviousPath] = useState(path);
+  if (previousPath !== path) {
+    setPreviousPath(path);
+    setData(null);
+    setError("");
+    setStatus(0);
+    setLoading(Boolean(path));
+  }
   useEffect(() => {
     if (!path) return;
     let active = true;

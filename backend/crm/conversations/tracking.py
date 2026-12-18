@@ -10,10 +10,11 @@ from crm.core.validation import clean_text, identifier, optional
 from crm.intake.services import Inquiry, clean_phone, default_branch, register
 from crm.sales.models import LeadActivity, PipelineStage
 from crm.sales.selectors import clients_for, find_lead, leads_for
+from crm.sales.services import company_branch
 from crm.sales.sources import active_sources
 
 from .models import Conversation, Source
-from .validation import clean_external_id, clean_source
+from .validation import clean_external_id, clean_source, require_extension_source
 
 
 def _visible(member, source, external_id):
@@ -65,6 +66,7 @@ def track(context, data):
         clean_source(data.get("source")),
         clean_external_id(data.get("external_id")),
     )
+    require_extension_source(member, source)
     lead = find_lead(member, identifier(data.get("lead_id")), lock=True)
     title = clean_text(data.get("title"), "Название диалога", 200)
     conversation, created = Conversation.objects.select_for_update().get_or_create(
@@ -119,7 +121,7 @@ def untrack(context, data):
 def match_leads(member, raw_phone, limit=10):
     """Обращения клиентов с этим номером. Номер не уникален: семьи делят телефон,
     поэтому возвращается список, выбор подтверждает сотрудник."""
-    digits = phone_digits(raw_phone)
+    digits = phone_digits(raw_phone) if isinstance(raw_phone, str) else ""
     if len(digits) < 6:
         return []
     clients = clients_for(member).filter(
@@ -143,6 +145,7 @@ def create_lead(context, data):
     member = context.member
     source = clean_source(data.get("source"))
     external_id = clean_external_id(data.get("external_id"))
+    require_extension_source(member, source)
     if Conversation.objects.filter(
         organization_id=member.organization_id,
         account__isnull=True,
@@ -151,24 +154,40 @@ def create_lead(context, data):
     ).exists():
         raise ApiError("Этот чат уже привязан к обращению.", 409)
     label = Source(source).label
-    raw_phone = data.get("phone") or ""
+    raw_phone = optional(data, "phone", 40, "Телефон")
     inquiry = Inquiry(
-        phone=clean_phone(raw_phone) if phone_digits(raw_phone) else "",
+        phone=clean_phone(raw_phone) if raw_phone else "",
         caller_name=clean_text(data.get("caller_name"), "Кто пишет", 240),
         relationship=optional(data, "relationship", 80, "Кем приходится"),
         patient_name=optional(data, "patient_name", 240, "Имя пациента"),
         title=f"Переписка в {label}",
         profile={
+            **{
+                k: data[k]
+                for k in (
+                    "contact_target",
+                    "contact_hours",
+                    "language",
+                    "preferred_channel",
+                )
+                if k in data
+            },
             "source": label
             if active_sources(member.organization_id).filter(name=label).exists()
-            else ""
+            else "",
         },
     )
     lead = register(
         member.user,
         member.organization_id,
         inquiry,
-        branch=default_branch(member.organization_id),
+        branch=company_branch(member.organization_id, data["branch_id"])
+        if data.get("branch_id")
+        else (
+            member.branch
+            if member.branch_id and member.branch.is_active
+            else default_branch(member.organization_id)
+        ),
         assignee=member,
         fallback=member,
         note=f"Обращение создано из чата {label}",

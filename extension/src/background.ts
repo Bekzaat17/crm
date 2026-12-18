@@ -1,9 +1,4 @@
-import {
-  CrmClient,
-  CrmError,
-  fragmentKey,
-  type ChatStatus,
-} from "./crm-client.js";
+import { CrmClient, CrmError, type ChatStatus } from "./crm-client.js";
 import { loadSettings, login, logout } from "./settings.js";
 import type { ReadResult } from "./types.js";
 
@@ -17,6 +12,7 @@ export type SyncResponse = {
   retryIn?: number;
 };
 
+void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 const STATUS_TTL = 60_000;
 const statusCache = new Map<string, { at: number; status: ChatStatus }>();
 /** Ошибки по чату: экспоненциальная пауза, чтобы не исчерпать лимит запросов. */
@@ -73,14 +69,19 @@ async function sync(read: ReadResult): Promise<SyncResponse> {
     const current = await status(client, read);
     if (!current.tracked || !current.lead)
       return { connected: true, tracked: false };
-    const result = await client.importFragment(
-      read,
-      current.lead.id,
-      await fragmentKey(read),
-    );
+    const result = await client.importFragment(read, current.lead.id);
     failures.delete(key);
+    if (result.created)
+      void chrome.runtime
+        .sendMessage({
+          type: "rehub:imported",
+          source: read.source,
+          external_id: read.conversation.external_id,
+        })
+        .catch(() => undefined);
     return { connected: true, tracked: true, created: result.created };
   } catch (error) {
+    statusCache.delete(key);
     if (error instanceof CrmError && error.status === 401) {
       await signedOut(settings.key);
       return {
@@ -89,6 +90,12 @@ async function sync(read: ReadResult): Promise<SyncResponse> {
         error: "войдите в расширение снова",
       };
     }
+    if (
+      error instanceof CrmError &&
+      error.status === 409 &&
+      error.message.includes("выключена")
+    )
+      return { connected: true, tracked: false };
     return {
       connected: true,
       tracked: true,
@@ -123,6 +130,18 @@ chrome.runtime.onMessage.addListener((request: Request, sender, respond) => {
           statusCache.clear();
           failures.clear();
           await chrome.action.setBadgeText({ text: "" });
+          for (const tab of await chrome.tabs.query({
+            url: [
+              "https://web.whatsapp.com/*",
+              "https://web.telegram.org/*",
+              "https://www.instagram.com/*",
+            ],
+          })) {
+            if (tab.id)
+              void chrome.tabs
+                .sendMessage(tab.id, { type: "rehub:resync" })
+                .catch(() => undefined);
+          }
           respond({ ok: true });
         })
         .catch((error) => respond({ ok: false, error: loginError(error) }));

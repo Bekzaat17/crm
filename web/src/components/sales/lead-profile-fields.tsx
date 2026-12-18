@@ -7,7 +7,6 @@ import { useCompany } from "@/components/workspace/company-context";
 type Profile = Pick<
   LeadRecord,
   | "source"
-  | "caller_id"
   | "addiction"
   | "readiness"
   | "urgent"
@@ -17,7 +16,6 @@ type Profile = Pick<
 
 const EMPTY: Profile = {
   source: "",
-  caller_id: "",
   addiction: "",
   readiness: "",
   urgent: false,
@@ -93,15 +91,12 @@ function ChoiceSelect({
 export function LeadProfileFields({
   meta,
   lead = EMPTY,
-  contacts,
   clientId,
 }: {
   meta: PipelineMeta;
   lead?: Profile;
   /** Клиент обращения — исключается из списка рекомендателей. */
   clientId?: string;
-  /** Контактные лица клиента; без них поле «Кто обращается» не показывается. */
-  contacts?: LeadRecord["client_contacts"];
 }) {
   const archivedSource = lead.source && !meta.sources.includes(lead.source);
   const [source, setSource] = useState(lead.source);
@@ -126,19 +121,6 @@ export function LeadProfileFields({
             ))}
           </select>
         </label>
-        {contacts && (
-          <label>
-            Кто обращается
-            <select name="caller_id" defaultValue={lead.caller_id}>
-              <option value="">Сам клиент</option>
-              {contacts.map((contact) => (
-                <option key={contact.id} value={contact.id}>
-                  {contact.name} — {contact.relationship}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
       </div>
       {source === REFERRAL_SOURCE && (
         <ReferrerSelect lead={lead} clientId={clientId} />

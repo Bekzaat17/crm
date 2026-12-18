@@ -224,14 +224,14 @@ class SalesTests(SalesFixtures):
         self.assertIn("Отказ", response.json()["activities"][0]["text"])
         self.assertEqual(
             self.post(
-                path, {"stage": self.stage("Мотивация"), "version": 1}
+                path, {"stage": self.stage("Согласовали поступление"), "version": 1}
             ).status_code,
             409,
         )
         self.assertEqual(
-            self.post(path, {"stage": self.stage("Мотивация"), "version": 2}).json()[
-                "refusal_reason"
-            ],
+            self.post(
+                path, {"stage": self.stage("Согласовали поступление"), "version": 2}
+            ).json()["refusal_reason"],
             "",
         )
 

@@ -1,17 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "RehubPro CRM: передача переписки",
-  "version": "0.4.0",
-  "description": "Передаёт отмеченные чаты WhatsApp Web, Telegram Web и Instagram в обращения RehubPro CRM и создаёт обращения из чата.",
-  "permissions": ["storage", "identity"],
+  "name": "RehubPro CRM для менеджера",
+  "version": "0.6.0",
+  "description": "Заявки, этапы, задачи и условия связи в боковой панели WhatsApp Web, Telegram Web и Instagram.",
+  "permissions": ["storage", "identity", "sidePanel"],
   "host_permissions": [
     "https://web.whatsapp.com/*",
     "https://web.telegram.org/*",
     "https://www.instagram.com/*"
   ],
   "action": {
-    "default_popup": "popup.html",
-    "default_title": "Передать в CRM",
+    "default_title": "Открыть CRM рядом с чатом",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -49,5 +48,9 @@
     "32": "icons/icon32.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  }
+  },
+  "side_panel": {
+    "default_path": "popup.html"
+  },
+  "minimum_chrome_version": "116"
 }

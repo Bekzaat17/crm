@@ -38,8 +38,10 @@ export function ExtensionConnect() {
           <Puzzle size={22} /> Подключить расширение
         </h2>
         <p className="muted">
-          Расширение будет передавать в CRM только чаты, для которых вы включите
-          «Отслеживать». Доступ можно отозвать в настройках компании.
+          Расширение сможет искать обращения, создавать заявки и передавать
+          загруженные сообщения привязанных чатов. В этих карточках вы сможете
+          менять этапы и условия связи, отмечать звонки, добавлять комментарии и
+          управлять задачами. Доступ можно отозвать в настройках компании.
         </p>
         <ErrorAlert
           message={
@@ -74,6 +76,7 @@ export function ExtensionConnect() {
                     "extension/authorize",
                     {
                       company_id: company,
+                      workspace: true,
                       redirect_uri: request.redirect,
                       state: request.state,
                     },

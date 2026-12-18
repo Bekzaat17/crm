@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RehabPro · Бюджет WhatsApp</title>
+  <style>
+    body {
+      margin: auto;
+      padding: 24px 16px;
+      max-width: 940px;
+      background: #f1f5f4;
+      font: 16px/1.5 system-ui;
+      color: #143633;
+    }
+    h1 {
+      font-size: clamp(24px, 4vw, 36px);
+      letter-spacing: -1px;
+      margin: 8px 0;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 18px;
+    }
+    section,
+    aside {
+      background: white;
+      padding: 22px;
+      border-radius: 18px;
+    }
+    aside {
+      background: #103e39;
+      color: white;
+    }
+    aside b {
+      display: block;
+      color: #8df3c7;
+      font-size: 30px;
+    }
+    label,
+    aside p {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin: 12px 0;
+    }
+    input,
+    select {
+      border: 1px solid #bdcec9;
+      padding: 7px;
+      background: white;
+      font: inherit;
+      border-radius: 8px;
+      color: inherit;
+    }
+    input {
+      width: 92px;
+    }
+    select {
+      max-width: 100%;
+    }
+    small {
+      color: #4d6761;
+    }
+    aside small {
+      color: #daecea;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid #ffffff55;
+    }
+    a {
+      color: #096956;
+    }
+    strong {
+      white-space: nowrap;
+    }
+    button {
+      padding: 9px;
+      margin: 3px 3px 12px 0;
+      font: inherit;
+      background: #e1eee9;
+      border: 0;
+      border-radius: 10px;
+      color: inherit;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #cfdfda;
+    }
+    @media (max-width: 740px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      label {
+        flex-wrap: wrap;
+      }
+    }
+  </style>
+  <header>RehabPro / Казахстан · 18 декабря 2026</header>
+  <h1>Стоимость WhatsApp для одного центра</h1>
+  <p>
+    Сравните отправку из приложения и автоматические ответы через 360dialog. По
+    умолчанию у центра один номер, 500 обращений и шесть ответов на каждое.
+  </p>
+  <button data-share="0">Только приложение</button>
+  <button data-share="1">Первый ответ по API</button>
+  <button data-share="6">Вся переписка по API</button>
+  <main>
+    <section>
+      <label
+        >Номеров в центре<input
+          id="phones"
+          type="number"
+          min="1"
+          max="1000"
+          value="1"
+      /></label>
+      <label
+        >Обращений за месяц на номер<input
+          id="leads"
+          type="number"
+          value="500"
+          min="0"
+      /></label>
+      <label
+        >Обычных ответов по API на обращение<input
+          id="replies"
+          type="number"
+          value="6"
+          min="0"
+          step="0.1"
+      /></label>
+      <label
+        >Из них в бесплатном рекламном окне, %<input
+          id="free"
+          type="number"
+          min="0"
+          max="100"
+          value="0"
+      /></label>
+      <label
+        >Платных шаблонов Utility на номер<input
+          id="util"
+          type="number"
+          min="0"
+          value="0"
+      /></label>
+      <label
+        >Платных шаблонов Marketing на номер<input
+          id="ads"
+          type="number"
+          min="0"
+          value="0"
+      /></label>
+      <label
+        >Маркетинг через обычный API (+7%)<input
+          type="checkbox"
+          id="markup"
+          checked
+      /></label>
+      <label
+        >Подписка Regular<select id="term">
+          <option value="1">€49 за месяц</option>
+          <option value="6">€264 за полгода</option>
+          <option value="12">€490 за год</option>
+        </select></label
+      >
+      <label
+        >Тенге за евро<input
+          id="fx"
+          min="0"
+          type="number"
+          step=".01"
+          value="496.74"
+      /></label>
+    </section>
+    <aside aria-live="polite">
+      <small>Средний расход центра в месяц</small>
+      <b id="total"></b>
+      <p>Подписка <strong id="license"></strong></p>
+      <p>Обычные ответы <strong id="service"></strong></p>
+      <p>Шаблоны Utility <strong id="utility"></strong></p>
+      <p>Шаблоны Marketing <strong id="marketing"></strong></p>
+      <hr />
+      <p id="count"></p>
+      <p id="advance"></p>
+      <small
+        >Подписка остаётся платной при нулевой отправке через API. Если
+        пользоваться только приложением без подключения 360dialog, расход на
+        360dialog равен нулю.</small
+      >
+    </aside>
+  </main>
+  <p>
+    Для одинаковой нагрузки на каждом номере. Введите только доставленные
+    сообщения для получателей из Казахстана. За пределами 24 часов с последнего
+    сообщения клиента нужны шаблоны. Не учитываются налоги, комиссии, звонки,
+    реклама, партнёрский тариф RehabPro, ИИ и CRM. Лимит в 1 000 бесплатных
+    сервисных сообщений действует на каждый номер отдельно.
+  </p>
+  <small
+    >Источники —
+    <a href="https://docs.360dialog.com/docs/get-started/pricing">360dialog</a>,
+    <a
+      href="https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/"
+      >Meta</a
+    >,
+    <a
+      href="https://www.gupshup.ai/resources/wp-content/uploads/2026/11/EUR_Oct2026.pdf"
+      >ставки в евро</a
+    >
+    и
+    <a
+      href="https://nationalbank.kz/ru/exchangerates/ezhednevnye-oficialnye-rynochnye-kursy-valyut"
+      >Нацбанк РК</a
+    >.</small
+  >
+  <script>
+    const el = (id) => document.getElementById(id);
+    const val = (id) =>
+      Math.max(
+        0,
+        Math.min(Number(el(id).max || 1e7), Number(el(id).value) || 0),
+      );
+    function update() {
+      const n = Math.max(1, Math.floor(val("phones"))),
+        t = val("term"),
+        price = { 1: 49, 6: 264, 12: 490 }[t];
+      const messages = Math.max(
+        0,
+        Math.round(val("leads") * val("replies") * (1 - val("free") / 100)) -
+          1000,
+      );
+      const costs = {
+        license: price / t,
+        service: messages * 0.015,
+        utility: val("util") * 0.015,
+        marketing: val("ads") * 0.05 * (el("markup").checked ? 1.07 : 1),
+      };
+      const money = (eur) =>
+        Math.round(n * eur * val("fx")).toLocaleString("ru-RU") + " ₸";
+      for (const [key, value] of Object.entries(costs))
+        el(key).textContent = money(value);
+      el("total").textContent = money(
+        Object.values(costs).reduce((x, y) => x + y, 0),
+      );
+      el("count").textContent =
+        "Платных обычных ответов за месяц — " +
+        (n * messages).toLocaleString("ru-RU");
+      el("advance").textContent =
+        "При подключении нового прямого клиента за подписку спишут " +
+        money(price) +
+        " плюс остаток текущего месяца.";
+    }
+    document.addEventListener("input", update);
+    document.querySelectorAll("button").forEach(
+      (b) =>
+        (b.onclick = () => {
+          el("replies").value = b.dataset.share;
+          el("util").value = el("ads").value = el("free").value = 0;
+          update();
+        }),
+    );
+    update();
+  </script>
+</html>

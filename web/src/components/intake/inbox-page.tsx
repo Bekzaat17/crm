@@ -1,4 +1,8 @@
 "use client";
+import { api } from "@/lib/api";
+import { useMutation } from "@/lib/use-mutation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { updateFilters } from "@/lib/use-url-query";
 import { useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
@@ -6,9 +10,10 @@ import { formatElapsed } from "@/lib/format";
 import { callerLabel } from "@/lib/lead";
 import type { LeadRecord, PipelineMeta } from "@/lib/types";
 import { useInterval } from "@/lib/use-interval";
-import { usePagedList } from "@/lib/use-paged-list";
+import { PageControls, usePageNumber } from "@/components/ui/page-controls";
+import type { Page } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
-import { ErrorAlert, LoadingState, LoadMore } from "@/components/ui/feedback";
+import { ErrorAlert, LoadingState } from "@/components/ui/feedback";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useCompany } from "@/components/workspace/company-context";
 import { useSection } from "@/components/workspace/shell";
@@ -24,8 +29,11 @@ function InboxItem({
   lead: LeadRecord;
   root: string;
   href: string;
-  onLogged: () => void;
+  onLogged: (saved: LeadRecord) => void;
 }) {
+  const router = useRouter();
+  const { base } = useCompany();
+  const { busy, error, run } = useMutation();
   const who = callerLabel(lead);
   return (
     <article className={`card inbox-item ${lead.urgent ? "inbox-urgent" : ""}`}>
@@ -44,6 +52,35 @@ function InboxItem({
         <strong>{who}</strong>
         <span>{lead.title}</span>
       </Link>
+      {lead.stage_kind !== "open" && (
+        <div>
+          <strong>Повторное обращение · {lead.stage_label}</strong>
+          {lead.repeat_chats?.map((chat) => (
+            <button
+              key={chat.id}
+              className="button secondary"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  confirm(
+                    "Создать новое обращение и перенести в него этот чат со всей перепиской? Предыдущий результат останется в архиве.",
+                  )
+                )
+                  void run(async () => {
+                    const saved = await api<{ id: string }>(
+                      `${root}/inbox/${lead.id}/repeat`,
+                      { version: lead.version, chat_id: chat.id },
+                    );
+                    router.push(`${base}/leads/${saved.id}`);
+                  });
+              }}
+            >
+              Новое обращение · {chat.label}
+            </button>
+          ))}
+          <ErrorAlert message={error} />
+        </div>
+      )}
       <PhoneLinks lead={lead} />
       <CallActions root={root} lead={lead} onLogged={onLogged} />
     </article>
@@ -54,10 +91,14 @@ export function InboxPage() {
   const { root, base } = useCompany();
   const { item, eyebrow } = useSection();
   const [creating, setCreating] = useState(false);
-  const inbox = usePagedList<LeadRecord>(`${root}/inbox`);
+  const mine = useSearchParams().get("mine") === "1";
+  const page = usePageNumber();
+  const inbox = useResource<Page<LeadRecord>>(
+    `${root}/inbox?mine=${mine ? "1" : ""}&page=${page}`,
+  );
   const meta = useResource<PipelineMeta>(`${root}/pipeline`);
   // Новые заявки с сайта появляются без перезагрузки страницы.
-  useInterval(inbox.reload, creating || inbox.page > 1 ? null : 30000);
+  useInterval(inbox.reload, creating || page > 1 ? null : 30000);
   return (
     <>
       <PageHeading
@@ -74,6 +115,18 @@ export function InboxPage() {
           </button>
         }
       />
+      {meta.data?.can_assign && (
+        <label className="mine-filter">
+          <input
+            type="checkbox"
+            checked={mine}
+            onChange={(e) =>
+              updateFilters({ mine: e.target.checked ? "1" : "" })
+            }
+          />
+          Только мои
+        </label>
+      )}
       <ErrorAlert
         message={inbox.error || meta.error}
         onRetry={() => {
@@ -81,38 +134,40 @@ export function InboxPage() {
           meta.reload();
         }}
       />
-      {inbox.loading && !inbox.items.length ? (
+      {inbox.error ? null : !inbox.data ? (
         <LoadingState text="Загружаем заявки…" />
-      ) : !inbox.items.length ? (
+      ) : !inbox.data.items.length ? (
         <div className="card empty-state">
-          <h3>Все заявки разобраны</h3>
+          <h3>
+            {page > 1
+              ? "На этой странице больше нет заявок"
+              : "Все заявки разобраны"}
+          </h3>
           <p>
             Здесь новые заявки и клиенты, которым не ответили в мессенджере.
-            Заявка уходит, когда отмечен итог звонка, отправлен ответ или сменён
-            этап.
+            Если клиент написал, ответьте в чате или отметьте успешный звонок.
           </p>
         </div>
       ) : (
         <div className="inbox-list">
-          {inbox.items.map((lead) => (
+          {inbox.data.items.map((lead) => (
             <InboxItem
               key={lead.id}
               lead={lead}
               root={root}
               href={`${base}/leads/${lead.id}`}
-              onLogged={() =>
-                inbox.setItems((items) => items.filter((l) => l.id !== lead.id))
-              }
+              onLogged={inbox.reload}
             />
           ))}
         </div>
       )}
-      <LoadMore
-        visible={inbox.hasMore}
-        loading={inbox.loading}
-        onClick={inbox.loadMore}
-        label="Загрузить ещё заявки"
-      />
+      {inbox.data && (
+        <PageControls
+          page={page}
+          total={inbox.data.total}
+          more={inbox.data.has_more}
+        />
+      )}
       {creating && meta.data && (
         <QuickInquiryDialog
           meta={meta.data}

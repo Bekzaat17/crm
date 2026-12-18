@@ -1,21 +1,23 @@
 "use client";
-import { useState } from "react";
+
 import { api } from "@/lib/api";
-import { formatDateTime, todayInput } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import type { ClientRecord, LeadRecord } from "@/lib/types";
 import { useInterval } from "@/lib/use-interval";
 import { useMutation } from "@/lib/use-mutation";
 import { useResource } from "@/lib/use-resource";
 import { ErrorAlert } from "@/components/ui/feedback";
-import { fields } from "@/components/ui/form";
+import { AdmissionForm, type Center, type Draft } from "./admission-form";
 
-type Center = { id: string; name: string; domain: string };
 type Transfer = {
   id: string;
+  can_replace: boolean;
+  center_id: string;
   center_name: string;
   domain: string;
   status: string;
   status_label: string;
+  profile_version: number;
   attempt_count: number;
   resident_id: string;
   last_error: string;
@@ -28,6 +30,9 @@ type Transfer = {
   }[];
 };
 const errorLabels: Record<string, string> = {
+  stage_changed: "Этап изменился. Дальнейшие отправки остановлены.",
+  catalog_changed:
+    "Справочник зависимостей изменился. Обновите подключение центра и подтвердите исправленные данные.",
   network_error: "Сеть недоступна; CRM повторит передачу.",
   connection_inactive: "Центр отключён или не проверен.",
   remote_access_denied:
@@ -49,17 +54,29 @@ export function Admission({
   canSend: boolean;
   onSaved: () => void;
 }) {
-  const [showForm, setShowForm] = useState(false);
+  const allowed = canSend && lead.stage_kind === "admitted";
+  const draft = useResource<Draft>(
+    allowed
+      ? `${root}/leads/${lead.id}/admission-draft?v=${lead.version}`
+      : null,
+  );
   // Центры и карточка клиента не меняются во время опроса — грузим один раз.
-  const destinations = useResource<{ items: Center[] }>(`${root}/destinations`);
-  const card = useResource<ClientRecord>(`${root}/clients/${lead.client_id}`);
+  const destinations = useResource<{ items: Center[] }>(
+    allowed ? `${root}/destinations` : null,
+  );
+  const card = useResource<ClientRecord>(
+    allowed ? `${root}/clients/${lead.client_id}` : null,
+  );
   const history = useResource<{ items: Transfer[] }>(
     `${root}/leads/${lead.id}/transfers`,
   );
   const centers = destinations.data?.items || [];
   const client = card.data;
   const transfers = history.data?.items || [];
-  const error = destinations.error || card.error || history.error;
+  const replacement = transfers.find((t) => t.can_replace);
+  const showForm = !transfers.length || Boolean(replacement && allowed);
+  const error =
+    draft.error || destinations.error || card.error || history.error;
   const {
     busy,
     error: mutationError,
@@ -67,6 +84,7 @@ export function Admission({
   } = useMutation(() => {
     history.reload();
     card.reload();
+    draft.reload();
     onSaved();
   });
   const inFlight = transfers.some((t) =>
@@ -76,12 +94,13 @@ export function Admission({
   useInterval(history.reload, inFlight ? 5000 : null);
   return (
     <section className="admission-section">
-      <h3>Передача в RehubPro</h3>
-      <p className="card-intro">
-        Создание резидента выполняется только после вашего подтверждения
-        фактического поступления. Повторные попытки используют одну и ту же
-        операцию.
-      </p>
+      {showForm && allowed && (
+        <p className="card-intro">
+          Создание резидента выполняется только после вашего подтверждения
+          фактического поступления. Повторные попытки используют одну и ту же
+          операцию.
+        </p>
+      )}
       <ErrorAlert message={error || mutationError} />
       {transfers.map((transfer) => (
         <article className="transfer-card" key={transfer.id}>
@@ -93,6 +112,10 @@ export function Admission({
             {transfer.domain} · Попыток: {transfer.attempt_count}
             {transfer.resident_id ? ` · Резидент №${transfer.resident_id}` : ""}
           </p>
+          {transfer.status === "delivered" &&
+            transfer.profile_version === 2 && (
+              <p>Центр подтвердил создание резидента и карточки СОЗА.</p>
+            )}
           {transfer.last_error && (
             <p className="transfer-error">
               {errorLabels[transfer.last_error] ||
@@ -120,7 +143,8 @@ export function Admission({
               </p>
             ))}
           </details>
-          {canSend &&
+          {allowed &&
+            !transfer.can_replace &&
             ["failed", "blocked", "conflict"].includes(transfer.status) && (
               <button
                 className="button secondary"
@@ -134,101 +158,39 @@ export function Admission({
             )}
         </article>
       ))}
-      {canSend && (
+      {showForm && !history.loading && !error && (
         <>
-          <button
-            type="button"
-            className="button secondary"
-            disabled={!client || !centers.length}
-            onClick={() => setShowForm((value) => !value)}
-          >
-            {showForm ? "Скрыть форму" : "Подготовить передачу"}
-          </button>
-          {!centers.length && (
-            <p className="small muted integration-intro">
-              В настройках компании добавьте центр, сохраните ключ и проверьте
-              подключение.
+          {lead.stage_kind !== "admitted" ? (
+            <p>После выбора этапа «Поступил» откроется подготовка карточек.</p>
+          ) : !canSend ? (
+            <p>
+              Поступление отмечено. Подтвердить передачу может сотрудник с
+              правом отправки в центр.
             </p>
+          ) : destinations.loading || !client || !draft.data ? (
+            <p>Готовим карточки…</p>
+          ) : (
+            <AdmissionForm
+              lead={lead}
+              client={client}
+              centers={
+                replacement?.status === "conflict"
+                  ? centers.filter((c) => c.id === replacement.center_id)
+                  : centers
+              }
+              draft={draft.data}
+              busy={busy}
+              submit={(data) =>
+                void run(async () => {
+                  await api(`${root}/leads/${lead.id}/transfers`, {
+                    ...data,
+                    replace_id: replacement?.id,
+                  });
+                })
+              }
+            />
           )}
         </>
-      )}
-      {canSend && showForm && client && (
-        <form
-          className="auth-form sales-section"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const data = fields(event.currentTarget);
-            void run(async () => {
-              await api(`${root}/leads/${lead.id}/transfers`, {
-                ...data,
-                confirmed: data.confirmed === "on",
-                version: lead.version,
-                client_version: client.version,
-              });
-              setShowForm(false);
-            });
-          }}
-        >
-          <label>
-            Центр
-            <select name="center_id" required>
-              <option value="">Выберите центр</option>
-              {centers.map((center) => (
-                <option key={center.id} value={center.id}>
-                  {center.name} · {center.domain}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="small muted">
-            Имя в CRM: {client.name}. Укажите фамилию и имя отдельно для личного
-            дела.
-          </p>
-          <label>
-            Фамилия
-            <input name="last_name" required maxLength={100} />
-          </label>
-          <label>
-            Имя
-            <input name="first_name" required maxLength={100} />
-          </label>
-          <label>
-            Отчество
-            <input name="middle_name" maxLength={100} />
-          </label>
-          <label>
-            Фактическая дата поступления
-            <input
-              name="date_of_admission"
-              type="date"
-              required
-              max={todayInput()}
-            />
-          </label>
-          <div className="admission-preview">
-            <strong>Будет передано</strong>
-            <p>
-              Дата рождения: {client.date_of_birth || "не указана"} · Телефон:{" "}
-              {client.phone || "не указан"} · Город:{" "}
-              {client.city || "не указан"}
-            </p>
-            {client.contacts?.slice(0, 20).map((contact) => (
-              <p key={contact.id}>
-                {contact.name} · {contact.relationship} ·{" "}
-                {contact.phone || "без телефона"}
-              </p>
-            ))}
-            <p>Комментарии, заметки и история общения не передаются.</p>
-          </div>
-          <label className="confirmation-check">
-            <input type="checkbox" name="confirmed" required />
-            Подтверждаю центр, данные клиента и фактическую дату поступления.
-            Разрешаю передать указанные данные этому центру.
-          </label>
-          <button className="button primary" disabled={busy}>
-            Подтвердить и поставить в очередь
-          </button>
-        </form>
       )}
     </section>
   );

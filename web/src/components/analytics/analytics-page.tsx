@@ -18,7 +18,11 @@ function Tiles({ totals }: { totals: Report["totals"] }) {
     ["Обращения", number(totals.created), "Новые за период"],
     ["Поступили", number(totals.admitted), "Начали лечение"],
     ["Отказы", number(totals.refused), "Закрыты с отказом"],
-    ["Конверсия", percent(totals.conversion), "Поступили ÷ обращения"],
+    [
+      "Конверсия",
+      percent(totals.conversion),
+      "Доля новых обращений с поступлением",
+    ],
   ];
   return (
     <div className="kpi-grid">
@@ -45,12 +49,12 @@ function Speed({ report }: { report: Report }) {
       </div>
       <StatRow
         stats={[
-          [minutes(response.median_minutes), "Обычно до первого звонка"],
+          [minutes(response.median_minutes), "До первого действия сотрудника"],
           [
             percent(response.within_target),
-            `Ответили за ${response.target_minutes} минут`,
+            `В течение ${response.target_minutes} мин среди обработанных`,
           ],
-          [number(response.waiting), "Ещё ждут ответа"],
+          [number(response.waiting), "Без первого действия"],
           [
             admission.median_days === null
               ? "—"
@@ -98,7 +102,7 @@ function Team({ rows }: { rows: NonNullable<Report["team"]> }) {
               <th className="numeric">Поступили</th>
               <th className="numeric">Отказы</th>
               <th className="numeric">Конверсия</th>
-              <th className="numeric">Первый ответ</th>
+              <th className="numeric">Первое действие</th>
               <th className="numeric">Просрочено задач</th>
             </tr>
           </thead>
@@ -146,6 +150,11 @@ export function AnalyticsPage() {
       ) : (
         <div className={`analytics ${loading ? "is-refreshing" : ""}`}>
           <Tiles totals={data.totals} />
+          <p className="small muted">
+            Поступления считаются по дате поступления. Конверсия показывает,
+            какая доля обращений выбранного периода дошла до поступления к
+            сегодняшнему дню.
+          </p>
           <Speed report={data} />
           <article className="card chart-card">
             <div className="section-title">

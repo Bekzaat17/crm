@@ -69,9 +69,9 @@ class LeadChangeRulesTests(SalesFixtures):
     def test_leaving_refused_stage_clears_reason(self):
         lead = self.lead()
         self.apply(lead, {"stage": self.stage("Отказ"), "refusal_reason": "Причина"})
-        changes = self.apply(lead, {"stage": self.stage("Мотивация")})
+        changes = self.apply(lead, {"stage": self.stage("Согласовали поступление")})
         self.assertEqual(lead.refusal_reason, "")
-        self.assertIn("Этап: Отказ → Мотивация", changes)
+        self.assertIn("Этап: Отказ → Согласовали поступление", changes)
 
     def test_manager_cannot_reassign(self):
         lead = self.lead()

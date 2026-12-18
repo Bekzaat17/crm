@@ -3,6 +3,7 @@ import type { ReadResult } from "./types.js";
 import type { SyncResponse } from "./background.js";
 
 const SYNC_DELAY = 3000;
+let activeChat = "";
 let lastSignature = "";
 /** После ошибки не повторяем раньше этого времени (лимит запросов CRM). */
 let pausedUntil = 0;
@@ -26,7 +27,7 @@ function badge(text: string, error = false) {
       "border-radius:8px;font:12px system-ui,sans-serif;color:#fff;pointer-events:none;";
     document.documentElement.append(element);
   }
-  element.textContent = text;
+  if (element.textContent !== text) element.textContent = text;
   element.style.background = error ? "#b91c1c" : "#2563eb";
   element.hidden = !text;
 }
@@ -34,12 +35,21 @@ function badge(text: string, error = false) {
 /** Новые сообщения отмеченного чата передаются через фоновый worker. */
 async function syncIfChanged() {
   const read = readCurrent();
-  if (!read) return badge("");
+  if (activeChat !== (read?.conversation.external_id || "")) {
+    activeChat = read?.conversation.external_id || "";
+    lastSignature = "";
+    pausedUntil = 0;
+    badge("");
+  }
+  if (!read) return;
   const last = read.messages.at(-1);
   const signature = [
     read.conversation.external_id,
     read.messages.length,
-    last?.external_id || last?.text,
+    read.messages[0]?.external_id,
+    last?.external_id,
+    last?.text,
+    last?.direction,
   ].join("|");
   if (signature === lastSignature || Date.now() < pausedUntil) return;
   lastSignature = signature;
@@ -54,6 +64,11 @@ async function syncIfChanged() {
     lastSignature = "";
     return badge("CRM: обновите страницу", true);
   }
+  if (
+    signature !== lastSignature ||
+    readCurrent()?.conversation.external_id !== activeChat
+  )
+    return;
   if (!result?.connected)
     return badge(
       result?.error ? `CRM: ${result.error}` : "",
@@ -64,7 +79,8 @@ async function syncIfChanged() {
     // Повторим после паузы, которую назначил фоновый worker.
     lastSignature = "";
     pausedUntil = Date.now() + (result.retryIn || 60_000);
-    return badge(`CRM: ${result.error}`, true);
+    window.setTimeout(() => void syncIfChanged(), result.retryIn || 60_000);
+    return badge("CRM: ошибка синхронизации", true);
   }
   pausedUntil = 0;
   badge(
@@ -88,8 +104,26 @@ new MutationObserver(() => {
   characterData: true,
 });
 
+void syncIfChanged();
+
 chrome.runtime.onMessage.addListener(
   (request: { type: string }, _sender, respond) => {
+    if (request?.type === "rehub:chat") {
+      try {
+        const { source, conversation, messages, warnings } =
+          readerFor(location).read(document);
+        respond({
+          ok: true,
+          result: { source, conversation, count: messages.length, warnings },
+        });
+      } catch (error) {
+        respond({
+          ok: false,
+          error: error instanceof Error ? error.message : "Откройте диалог.",
+        });
+      }
+      return;
+    }
     if (request?.type === "rehub:read") {
       try {
         respond({ ok: true, result: readerFor(location).read(document) });
@@ -106,8 +140,11 @@ chrome.runtime.onMessage.addListener(
     if (request?.type === "rehub:resync") {
       lastSignature = "";
       pausedUntil = 0;
-      void syncIfChanged();
-      respond({ ok: true });
+      void syncIfChanged().then(
+        () => respond({ ok: true }),
+        () => respond({ ok: false }),
+      );
+      return true;
     }
   },
 );

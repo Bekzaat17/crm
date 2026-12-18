@@ -1,4 +1,5 @@
 "use client";
+import { ContactPreferences } from "@/components/intake/contact-preferences";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { fromLocalInput, toLocalInput } from "@/lib/format";
@@ -33,6 +34,14 @@ export function LeadForm({
       ];
   const branchName =
     meta.branches.find((b) => b.id === lead.branch_id)?.name || "В архиве";
+  const open = stages.find((s) => s.id === stageId)?.kind === "open";
+  const [queue, setQueue] = useState(
+    lead.deferred_until
+      ? "deferred"
+      : lead.waiting_branch_id
+        ? "waiting"
+        : "open",
+  );
   const refused = stages.find((s) => s.id === stageId)?.kind === "refused";
   return (
     <form
@@ -51,6 +60,7 @@ export function LeadForm({
       }}
     >
       <ErrorAlert message={error} />
+      <h3>Обращение</h3>
       <label>
         Название
         <input
@@ -76,14 +86,55 @@ export function LeadForm({
           </select>
         </label>
         <label>
-          Следующий контакт
+          {open && queue === "deferred"
+            ? "Вернуть в работу"
+            : "Следующий контакт"}
           <input
+            required={open && queue === "deferred"}
             name="next_contact_at"
             type="datetime-local"
             defaultValue={toLocalInput(lead.next_contact_at)}
           />
         </label>
       </div>
+      {open && (
+        <div className="form-grid">
+          <label>
+            Список
+            <select
+              name="queue"
+              value={queue}
+              onChange={(e) => setQueue(e.target.value)}
+            >
+              <option value="open">В работе</option>
+              <option value="waiting">Ожидание места</option>
+              <option value="deferred">Отложить до даты</option>
+            </select>
+          </label>
+          {queue === "waiting" && (
+            <label>
+              Где ждут место
+              <select
+                name="waiting_branch_id"
+                defaultValue={lead.waiting_branch_id || lead.branch_id}
+                required
+              >
+                {meta.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {queue === "deferred" && (
+            <p className="small muted">
+              Укажите время возврата. Новое сообщение вернёт обращение раньше.
+              Сроки задач сохранятся.
+            </p>
+          )}
+        </div>
+      )}
       {refused && (
         <label>
           Причина отказа
@@ -95,41 +146,45 @@ export function LeadForm({
           />
         </label>
       )}
-      <div className="form-grid">
-        <label>
-          Ответственный
-          <select
-            name="assignee_id"
-            defaultValue={lead.assignee_id}
-            disabled={!meta.can_assign}
-          >
-            {!meta.assignees.some((a) => a.id === lead.assignee_id) && (
-              <option value={lead.assignee_id}>
-                {lead.assignee_name} (доступ отключён)
-              </option>
-            )}
-            {meta.assignees.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Филиал
-          <input value={branchName} disabled />
-        </label>
-      </div>
-      <LeadProfileFields
-        meta={meta}
+      <ContactPreferences
         lead={lead}
-        contacts={lead.client_contacts}
-        clientId={lead.client_id}
+        hasCaller={!!lead.client_contacts?.length}
       />
-      <p className="small muted">
-        Этап с типом «Поступил» фиксирует факт в CRM. Передача резидента в
-        RehubPro подтверждается отдельно ниже.
-      </p>
+      <details className="optional-panel preferences">
+        <summary>Ответственный, филиал и профиль</summary>
+        <div className="form-grid">
+          <label>
+            Ответственный
+            <select
+              name="assignee_id"
+              defaultValue={lead.assignee_id}
+              disabled={!meta.can_assign}
+            >
+              {!meta.assignees.some((a) => a.id === lead.assignee_id) && (
+                <option value={lead.assignee_id}>
+                  {lead.assignee_name} (доступ отключён)
+                </option>
+              )}
+              {meta.assignees.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Филиал
+            <input value={branchName} disabled />
+          </label>
+        </div>
+        <LeadProfileFields meta={meta} lead={lead} clientId={lead.client_id} />
+      </details>
+      {stages.find((s) => s.id === stageId)?.kind === "admitted" && (
+        <p className="small muted">
+          После сохранения обращение появится в архиве. Передачу в RehubPro
+          нужно подтвердить отдельно.
+        </p>
+      )}
       <button className="button primary" disabled={busy}>
         Сохранить изменения
       </button>

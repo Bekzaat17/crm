@@ -9,10 +9,9 @@ from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
-from django.utils.dateparse import parse_date
 
 from crm.core.errors import ApiError
-from crm.core.validation import identifier, optional, require_version
+from crm.core.validation import calendar_date, identifier, optional, require_version
 from crm.organizations.context import get_membership
 from crm.sales.models import Lead, LeadActivity, PipelineStage
 from crm.sales.selectors import find_lead, leads_for
@@ -33,10 +32,10 @@ def cases_for(member):
 
 
 def _discharge_date(value):
-    day = parse_date(value) if isinstance(value, str) else None
+    day = calendar_date(value, "Проверьте дату выписки.")
     today = timezone.localdate()
-    if day is None or day > today or day < today - MAX_DISCHARGE_AGE:
-        raise ApiError("Укажите дату выписки не позже сегодняшнего дня.")
+    if day > today or day < today - MAX_DISCHARGE_AGE:
+        raise ApiError("Укажите дату выписки за последние 730 дней, включая сегодня.")
     return day
 
 

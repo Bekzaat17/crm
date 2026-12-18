@@ -2,6 +2,7 @@ export type Source = "whatsapp" | "instagram" | "telegram";
 
 export type ImportMessage = {
   external_id?: string;
+  occurrence?: number;
   direction: "in" | "out";
   author: string;
   /** ISO-время с часовым поясом или null, если страница его не показывает. */

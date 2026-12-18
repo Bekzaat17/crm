@@ -65,6 +65,11 @@ def _policy(value):
 def log_call(actor, company_id, lead_id, data):
     member = get_membership(actor, company_id)
     lead = find_lead(member, lead_id, lock=True)
+    if lead.contact_target == "none" or (
+        lead.contact_target == "caller" and not lead.caller_id
+    ):
+        raise ApiError("Проверьте разрешение на связь в карточке.", 409)
+    lead.deferred_until = None
     policy = _policy(data.get("outcome"))
     note = optional(data, "note", 1000, "Комментарий к звонку")
     requested = optional_aware_datetime(

@@ -22,10 +22,13 @@ from crm.organizations.permissions import Perm, require
 
 from .models import (
     Addiction,
+    Channel,
     Client,
+    Language,
     Lead,
     PipelineStage,
     Readiness,
+    Recipient,
     RelatedContact,
 )
 from .pipeline import find_stage
@@ -147,6 +150,10 @@ class CallerRule:
                 raise ApiError("Контактное лицо не найдено в карточке клиента.")
         if (caller.pk if caller else None) == lead.caller_id:
             return []
+        if lead.contact_target == "caller" and "contact_target" not in data:
+            raise ApiError(
+                "При смене контактного лица уточните, с кем можно связаться."
+            )
         lead.caller = caller
         who = f"{caller.name} ({caller.relationship})" if caller else "сам клиент"
         return [f"Обращается: {who}"]
@@ -187,13 +194,14 @@ class ChoiceRule:
     def apply(self, lead, data, ctx):
         if self.field not in data:
             return []
-        value = data[self.field] or ""
-        if value not in self.choices.values:
+        value = data[self.field]
+        if value != "" and value not in self.choices.values:
             raise ApiError(f"Выберите значение поля «{self.label}» из списка.")
         if value == getattr(lead, self.field):
             return []
         setattr(lead, self.field, value)
-        return [f"{self.label}: {self.choices(value).label}"]
+        label = self.choices(value).label if value else "Не указано"
+        return [f"{self.label}: {label}"]
 
 
 @dataclass(frozen=True)
@@ -219,6 +227,12 @@ PROFILE_RULES: tuple[LeadFieldRule, ...] = (
     SourceRule(),
     CallerRule(),
     ReferrerRule(),
+    ChoiceRule("language", "Язык", Language),
+    ChoiceRule("preferred_channel", "Канал связи", Channel),
+    ChoiceRule("contact_target", "С кем можно связываться", Recipient),
+    TextRule(
+        "contact_hours", "Удобное время", 80, False, "Изменено удобное время связи"
+    ),
     ChoiceRule("addiction", "Вид зависимости", Addiction),
     ChoiceRule("readiness", "Готовность пациента", Readiness),
     FlagRule("urgent", "Отмечено как срочное", "Снята отметка срочности"),
@@ -237,4 +251,10 @@ def apply_changes(lead, data, ctx, rules=LEAD_FIELD_RULES):
     changes = []
     for rule in rules:
         changes.extend(rule.apply(lead, data, ctx))
+    if (
+        lead.contact_target == "caller"
+        and not lead.caller_id
+        and ("contact_target" in data or "caller_id" in data)
+    ):
+        raise ApiError("Выберите контактное лицо для связи.")
     return changes

@@ -14,6 +14,13 @@ class AssistantSettings(models.Model):
     organization = models.OneToOneField(
         Organization, on_delete=models.CASCADE, primary_key=True, related_name="+"
     )
+    features = models.JSONField(default=dict, blank=True)
+    feature_limits = models.JSONField(default=dict, blank=True)
+    consultant_enabled = models.BooleanField(default=False)
+    company_limit = models.PositiveIntegerField(default=100)
+    manager_limit = models.PositiveIntegerField(default=100)
+    consultant_limit = models.PositiveIntegerField(default=100)
+    employee_limit = models.PositiveIntegerField(default=100)
     enabled = models.BooleanField(default=False)
     # Обезличенная история уходит в OpenAI или Anthropic только с этим согласием.
     allow_external = models.BooleanField(default=False)
@@ -27,7 +34,12 @@ class AssistantRun(models.Model):
     """
 
     class Kind(models.TextChoices):
+        DRAFT = "draft", "Черновик ответа"
         ANALYSIS = "analysis", "Разбор истории"
+        QUALITY = "quality", "Контроль качества"
+        SUMMARY = "summary", "Сводка руководителя"
+        REPORT = "report", "Отчёт RehabPro"
+        TRANSLATE = "translate", "Перевод RehabPro"
         CALL = "call", "Разбор звонка"
 
     class Status(models.TextChoices):
@@ -42,13 +54,23 @@ class AssistantRun(models.Model):
         Organization, on_delete=models.CASCADE, related_name="+"
     )
     lead = models.ForeignKey(
-        Lead, on_delete=models.CASCADE, related_name="assistant_runs"
+        Lead, null=True, on_delete=models.CASCADE, related_name="assistant_runs"
     )
     requested_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
     kind = models.CharField(max_length=20, choices=Kind.choices)
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.PENDING
     )
+    chat = models.ForeignKey(
+        "crm.Conversation", null=True, on_delete=models.PROTECT, related_name="+"
+    )
+    pricing = models.JSONField(default=dict, blank=True)
+    context_stamp = models.CharField(max_length=100, blank=True)
+    seconds = models.PositiveIntegerField(default=0)
+    operation = models.UUIDField(null=True, unique=True)
+    source_version = models.PositiveIntegerField(null=True)
+    credits = models.PositiveIntegerField(default=0)
+    applied = models.JSONField(default=dict, blank=True)
     attempts = models.PositiveIntegerField(default=0)
     next_attempt_at = models.DateTimeField(default=timezone.now)
     lease_id = models.UUIDField(null=True)
@@ -66,4 +88,76 @@ class AssistantRun(models.Model):
         indexes = [
             models.Index(fields=["status", "next_attempt_at"]),
             models.Index(fields=["lead", "-created_at"]),
+        ]
+
+
+class CreditEntry(models.Model):
+    """Неизменяемое движение по общему счёту. Сумма движений — доступный остаток."""
+
+    class Kind(models.TextChoices):
+        TRIAL = "trial", "Пробные кредиты"
+        FUND = "fund", "Пополнение"
+        HOLD = "hold", "Резерв"
+        SPEND = "spend", "Разбор выполнен"
+        RETURN = "return", "Возврат"
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    reference = models.CharField(max_length=120)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    payment_tiyin = models.PositiveBigIntegerField(null=True)
+    amount = models.IntegerField()
+    period = models.DateField()
+    agent = models.CharField(max_length=24, blank=True)
+    run = models.ForeignKey(
+        AssistantRun, null=True, on_delete=models.PROTECT, related_name="entries"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "reference"], name="crm_credit_entry_once"
+            ),
+            models.UniqueConstraint(
+                fields=["reference"],
+                condition=models.Q(kind="fund"),
+                name="crm_payment_once",
+            ),
+        ]
+        indexes = [models.Index(fields=["organization", "period"])]
+
+
+class AIControl(models.Model):
+    """Единственная строка для короткой транзакции денежного резерва платформы."""
+
+    stopped = models.BooleanField(default=False)
+
+
+class UsageAttempt(models.Model):
+    run = models.ForeignKey(
+        AssistantRun, on_delete=models.PROTECT, related_name="usage"
+    )
+    stage = models.CharField(max_length=15)
+    attempt = models.PositiveIntegerField()
+    provider = models.CharField(max_length=32)
+    model = models.CharField(max_length=120)
+    request_id = models.CharField(max_length=200, blank=True)
+    state = models.CharField(max_length=15, default="pending", db_index=True)
+    input_tokens = models.PositiveIntegerField(null=True)
+    cached_tokens = models.PositiveIntegerField(null=True)
+    output_tokens = models.PositiveIntegerField(null=True)
+    seconds = models.PositiveIntegerField(default=0)
+    ceiling = models.PositiveBigIntegerField()
+    cost = models.PositiveBigIntegerField(null=True)
+    trial = models.BooleanField(default=False)
+    day = models.DateField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True)
+    evidence = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["run", "stage", "attempt"], name="crm_ai_stage_once"
+            )
         ]

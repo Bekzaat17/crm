@@ -91,7 +91,7 @@ export function AftercarePage() {
               <Link
                 key={c.id}
                 className="client-lead aftercare-row"
-                href={`${base}/leads/${c.lead_id}`}
+                href={`${base}/leads/${c.lead_id}#aftercare`}
               >
                 <strong>{c.client_name}</strong>
                 <span className="small muted">

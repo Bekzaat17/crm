@@ -26,26 +26,67 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true")
+        parser.add_argument(
+            "--queue",
+            choices=("all", "events", "ai", "replies", "integrations", "monitor"),
+            default="all",
+        )
 
     def handle(self, *args, **options):
+        from crm.assistant.models import AssistantRun
+        from crm.channels.models import ChannelDelivery
+        from crm.core.outbox import rotate_companies
+        from crm.events.models import EventDelivery
+        from crm.integrations.models import AdmissionTransfer
+
+        with rotate_companies(
+            {
+                AssistantRun: "organization_id",
+                ChannelDelivery: "account__organization_id",
+                EventDelivery: "event__organization_id",
+                AdmissionTransfer: "center__organization_id",
+            }
+        ):
+            self.run(options)
+
+    def run(self, options):
         next_reminders = next_purge = 0.0
+        mode = options["queue"]
+        actions = {
+            "events": [process_event, dispatch_one],
+            "ai": [process_assistant],
+            "replies": [deliver_reply],
+            "integrations": [deliver_one],
+        }
+        handlers = (
+            [deliver_reply, process_event, deliver_one, dispatch_one, process_assistant]
+            if mode == "all"
+            else actions.get(mode, [])
+        )
         try:
             while True:
                 close_old_connections()
                 if time.monotonic() >= next_reminders:
-                    schedule_reminders()
-                    scan_scenarios()
+                    if mode in ("all", "events"):
+                        schedule_reminders()
+                        scan_scenarios()
+                    if mode == "monitor":
+                        from crm.channels.pairing import monitor
+
+                        monitor()
                     next_reminders = time.monotonic() + REMINDER_INTERVAL
                 # Один проход (--once, например по cron) не чистит: для этого
                 # есть purge_expired, иначе очистка шла бы при каждом запуске.
-                if not options["once"] and time.monotonic() >= next_purge:
+                if (
+                    mode in ("all", "events")
+                    and not options["once"]
+                    and time.monotonic() >= next_purge
+                ):
                     purge()
                     next_purge = time.monotonic() + PURGE_INTERVAL
-                busy = process_event()
-                busy = deliver_one() or busy
-                busy = dispatch_one() or busy
-                busy = process_assistant() or busy
-                busy = deliver_reply() or busy
+                busy = False
+                for action in handlers:
+                    busy = action() or busy
                 if options["once"]:
                     break
                 if not busy:

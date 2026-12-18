@@ -5,6 +5,7 @@ def center_data(center, admin=False):
         "domain": center.domain,
         "endpoint": f"https://{center.domain}/crm/create",
         "verified": bool(center.verified_at),
+        "dependency_types": center.dependency_catalog,
         "is_active": center.is_active,
         "version": center.version,
     }
@@ -21,7 +22,10 @@ def center_data(center, admin=False):
 def transfer_data(transfer):
     return {
         "id": str(transfer.id),
+        "can_replace": transfer.can_replace,
+        "center_id": str(transfer.center_id),
         "center_name": transfer.center.name,
+        "profile_version": transfer.payload.get("schema_version", 1),
         "domain": transfer.center.domain,
         "status": transfer.status,
         "status_label": transfer.get_status_display(),

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { api } from "@/lib/api";
-import { fromLocalInput, toLocalInput } from "@/lib/format";
+import { formatDateTime, fromLocalInput, toLocalInput } from "@/lib/format";
 import type { Task, TaskKindInfo } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
 import { ErrorAlert } from "@/components/ui/feedback";
@@ -13,6 +13,8 @@ export function TaskItem({
   kinds,
   root,
   leadHref,
+  editing,
+  locked,
   onEditing,
   onSaved,
 }: {
@@ -20,6 +22,8 @@ export function TaskItem({
   kinds: TaskKindInfo[];
   root: string;
   leadHref: string;
+  editing: boolean;
+  locked: boolean;
   onEditing: (editing: boolean) => void;
   onSaved: (task: Task) => void;
 }) {
@@ -38,51 +42,117 @@ export function TaskItem({
       <div className="section-title">
         <span className="task-kind">{task.kind_label}</span>
         <span className="subtle-pill">
-          {task.completed
-            ? "Выполнена"
-            : task.overdue
-              ? "Просрочена"
-              : "Запланирована"}
+          {task.cancelled
+            ? "Отменена"
+            : task.completed
+              ? "Выполнена"
+              : task.overdue
+                ? "Просрочена"
+                : "Запланирована"}
         </span>
         <span className="small muted">{task.assignee_name}</span>
       </div>
+      <strong>{task.title}</strong>
+      <p className={task.overdue ? "overdue" : "muted"}>
+        {formatDateTime(task.due_at)}
+        {task.location && ` · ${task.location}`}
+        {task.team && ` · ${task.team}`}
+      </p>
       <Link className="text-button task-lead" href={leadHref}>
         {task.client_name} · {task.lead_title}
       </Link>
       <ErrorAlert message={error} />
-      <form
-        className="auth-form"
-        onChange={() => onEditing(true)}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const data = fields(e.currentTarget);
-          void update({ ...data, due_at: fromLocalInput(data.due_at) });
-        }}
-      >
-        <TaskDetailFields kinds={kinds} task={task} />
-        <label>
-          Срок
-          <input
-            name="due_at"
-            type="datetime-local"
-            required
-            defaultValue={toLocalInput(task.due_at)}
-          />
-        </label>
+      {!editing ? (
         <div className="task-actions">
-          <button className="button secondary" disabled={busy}>
-            Сохранить
-          </button>
-          <button
-            type="button"
-            className="button primary"
-            disabled={busy}
-            onClick={() => void update({ completed: !task.completed })}
-          >
-            {task.completed ? "Вернуть в работу" : "Выполнить"}
-          </button>
+          {task.cancelled ? (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy || locked}
+              onClick={() => void update({ cancelled: false })}
+            >
+              Восстановить
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="button secondary"
+                disabled={busy || locked}
+                onClick={() => onEditing(true)}
+              >
+                Изменить
+              </button>
+              {task.aftercare ? (
+                <Link className="button primary" href={`${leadHref}#aftercare`}>
+                  {task.completed ? "Итог звонка" : "Сопровождение"}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy || locked}
+                  onClick={() => void update({ completed: !task.completed })}
+                >
+                  {task.completed ? "Вернуть в работу" : "Выполнить"}
+                </button>
+              )}
+              {!task.completed && !task.aftercare && (
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || locked}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Отменить задачу «" +
+                          task.title +
+                          "»? Вернуть её можно в разделе «Отменённые».",
+                      )
+                    )
+                      void update({ cancelled: true });
+                  }}
+                >
+                  Отменить задачу
+                </button>
+              )}
+            </>
+          )}
         </div>
-      </form>
+      ) : (
+        <form
+          className="auth-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = fields(e.currentTarget);
+            void update({ ...data, due_at: fromLocalInput(data.due_at) });
+          }}
+        >
+          <TaskDetailFields kinds={kinds} task={task} />
+          <label>
+            Срок
+            <input
+              name="due_at"
+              type="datetime-local"
+              required
+              defaultValue={toLocalInput(task.due_at)}
+            />
+          </label>
+          <div className="task-actions">
+            <button className="button secondary" disabled={busy}>
+              Сохранить
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => onEditing(false)}
+            >
+              Отмена
+            </button>
+          </div>
+        </form>
+      )}
     </article>
   );
 }

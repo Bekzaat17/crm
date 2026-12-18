@@ -29,6 +29,7 @@ class FollowUpTask(models.Model):
     due_at = models.DateTimeField("Срок", db_index=True)
     # Пусто — задачу поставил сценарий автоматизации.
     created_by = models.ForeignKey(User, null=True, on_delete=models.PROTECT)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -40,5 +41,32 @@ class FollowUpTask(models.Model):
                     kind__in=["call", "consultation", "motivation", "visit", "other"]
                 ),
                 name="crm_valid_task_kind",
+            )
+        ]
+
+
+class ShiftTransfer(models.Model):
+    """До принятия смены адресат видит только количество обращений."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey("crm.Organization", on_delete=models.CASCADE)
+    branch = models.ForeignKey("crm.Branch", on_delete=models.PROTECT)
+    sender = models.ForeignKey(
+        "crm.Membership", on_delete=models.PROTECT, related_name="+"
+    )
+    recipient = models.ForeignKey(
+        "crm.Membership", on_delete=models.PROTECT, related_name="+"
+    )
+    lead_ids = models.JSONField()
+    status = models.CharField(max_length=12, default="pending")
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["sender", "branch"],
+                condition=models.Q(status="pending"),
+                name="crm_one_pending_shift",
             )
         ]

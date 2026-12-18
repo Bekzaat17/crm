@@ -9,6 +9,7 @@ from datetime import date, datetime, time, timedelta
 from django.utils import timezone
 
 from crm.work.models import FollowUpTask
+from crm.work.services import check_contact
 
 from .models import AftercareCase, AftercareCheckin
 
@@ -31,6 +32,7 @@ def due_at(day: date):
 
 
 def add_checkin(case: AftercareCase, day: date, label: str, author=None):
+    check_contact(case.lead, "call")
     task = FollowUpTask.objects.create(
         lead=case.lead,
         created_by=author,

@@ -1,234 +1,516 @@
 import {
-  chatPhone,
   CrmClient,
   CrmError,
-  type ChatRef,
+  chatPhone,
+  type Options,
   type ChatStatus,
+  type Card,
+  type LeadOption,
 } from "./crm-client.js";
 import { loadSettings } from "./settings.js";
 import type { ReadResult } from "./types.js";
+import {
+  button,
+  choose,
+  details,
+  el,
+  field,
+  form,
+  group,
+  input,
+  preferences,
+} from "./controls.js";
+import { renderCard, showAssistant } from "./card.js";
 
-const $ = <T extends HTMLElement>(id: string) =>
-  document.getElementById(id) as T;
-const show = (id: string, visible: boolean) => ($(id).hidden = !visible);
-const status = (text: string, error = false) => {
-  $("status").textContent = text;
-  $("status").className = error ? "status error" : "status";
+type Chat = Pick<ReadResult, "source" | "conversation" | "warnings"> & {
+  count: number;
+  tab: number;
 };
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : "Ошибка";
-
-let client: CrmClient | null = null;
-let read: ReadResult | null = null;
-let tabId: number | undefined;
-
-const chatRef = (fragment: ReadResult): ChatRef => ({
-  source: fragment.source,
-  external_id: fragment.conversation.external_id,
+const $ = (id: string) => document.getElementById(id)!;
+const panel = $("panel");
+let client: CrmClient, options: Options;
+let active: Chat | undefined;
+let ready = false,
+  polling = false,
+  generation = 0;
+const ref = (chat: Chat) => ({
+  source: chat.source,
+  external_id: chat.conversation.external_id,
 });
-
-async function readActiveTab(): Promise<ReadResult> {
+const same = (a: Chat | undefined, b: Chat) =>
+  a?.tab === b.tab &&
+  a.source === b.source &&
+  a.conversation.external_id === b.conversation.external_id;
+function status(text = "", error = false) {
+  $("status").textContent = text;
+  if (error) window.scrollTo(0, 0);
+  $("status").className = error ? "error" : "";
+}
+function report(error: unknown) {
+  if (error instanceof CrmError && error.status === 401) {
+    reset();
+    ready = false;
+    $("login").hidden = false;
+    $("account").textContent = "";
+  }
+  status(error instanceof Error ? error.message : "Обновите панель.", true);
+}
+function reset() {
+  generation++;
+  active = undefined;
+  shown = undefined;
+  changed = false;
+  panel.inert = false;
+  panel.replaceChildren();
+  status();
+}
+async function current(): Promise<Chat> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  tabId = tab?.id;
-  if (!tabId) throw new Error("Нет активной вкладки.");
-  try {
-    const response = await chrome.tabs.sendMessage(tabId, {
-      type: "rehub:read",
-    });
-    if (!response?.ok)
-      throw new Error(response?.error || "Не удалось прочитать диалог.");
-    return response.result as ReadResult;
-  } catch (error) {
-    if (error instanceof Error && !error.message.includes("Receiving end"))
-      throw error;
-    throw new Error(
-      "Откройте чат WhatsApp Web, Telegram Web или Instagram и обновите страницу.",
+  const result = tab?.id
+    ? await chrome.tabs
+        .sendMessage(tab.id, { type: "rehub:chat" })
+        .catch(() => null)
+    : null;
+  if (!result?.ok)
+    throw Error(
+      result?.error ||
+        "Откройте чат WhatsApp Web, Telegram Web или Instagram. После установки обновите вкладку.",
     );
-  }
+  return { ...result.result, tab: tab.id };
 }
-
-function fillLeads(
-  items: { id: string; title: string; client_name: string; stage: string }[],
-) {
-  $<HTMLSelectElement>("lead").replaceChildren(
-    ...items.map((lead) =>
-      Object.assign(document.createElement("option"), {
-        value: lead.id,
-        textContent: `${lead.client_name} · ${lead.title} (${lead.stage})`,
-      }),
-    ),
-  );
-  $<HTMLInputElement>("track").disabled = !items.length;
-}
-
-function renderStatus(current: ChatStatus) {
-  show("tracked", current.tracked);
-  show("untracked", !current.tracked);
-  if (current.tracked && current.lead)
-    $("tracked-lead").textContent =
-      `✓ Отслеживается → ${current.lead.client_name} · ${current.lead.title}`;
-}
-
-async function suggestLeads(fragment: ReadResult) {
-  if (!client) return;
-  const phone = chatPhone(fragment);
-  $<HTMLInputElement>("create-name").value = fragment.conversation.title;
-  $<HTMLInputElement>("create-phone").value = phone ? `+${phone}` : "";
-  if (phone) {
-    const { items } = await client.match(phone);
-    if (items.length) {
-      fillLeads(items);
-      $("match-note").textContent =
-        items.length === 1
-          ? "Найдено по номеру собеседника."
-          : "По номеру найдено несколько обращений — выберите нужное.";
-      return;
+async function guard(chat: Chat, job: () => Promise<void>) {
+  if (active !== chat || panel.inert) return;
+  panel.inert = true;
+  status("Сохраняем…");
+  try {
+    const now = await current();
+    if (active !== chat || !same(chat, now))
+      throw Error("Чат изменился. Проверьте собеседника.");
+    await job();
+  } catch (e) {
+    if (active === chat) {
+      if (e instanceof CrmError && [403, 404].includes(e.status)) reset();
+      report(e);
     }
-    $("match-note").textContent =
-      "Номер не найден в CRM. Выберите обращение поиском.";
+  } finally {
+    if (active === chat) panel.inert = false;
   }
-  fillLeads((await client.leads("")).items);
 }
-
-async function start() {
-  const settings = await loadSettings();
-  if (!settings.key) {
-    show("login-form", true);
-    show("logout", false);
-    show("chat", false);
-    status("");
+async function sync(chat: Chat) {
+  await chrome.runtime.sendMessage({ type: "rehub:status-changed" });
+  await chrome.tabs
+    .sendMessage(chat.tab, { type: "rehub:resync" })
+    .catch(() => null);
+}
+function heading(chat: Chat) {
+  const h = el("div");
+  h.append(
+    el("h2", chat.conversation.title),
+    el("p", chat.source + " · сообщений на странице " + chat.count),
+  );
+  panel.replaceChildren(h);
+  window.scrollTo(0, 0);
+}
+let shown: Card | undefined;
+let changed = false;
+// Черновики существуют только в открытой карточке. Переносим лишь изменённые поля.
+type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+function drafts(submitted: string) {
+  const saved = new Map<string, Map<string, string>>();
+  for (const form of panel.querySelectorAll("form")) {
+    const key = form.querySelector<Field>("[name]")?.name;
+    if (!key || key === submitted) continue;
+    for (const control of form.querySelectorAll<Field>("[data-dirty]")) {
+      if (!saved.has(key)) saved.set(key, new Map());
+      saved.get(key)!.set(control.name, control.value);
+    }
+  }
+  return () => {
+    for (const form of panel.querySelectorAll("form")) {
+      const values = saved.get(form.querySelector<Field>("[name]")?.name || "");
+      if (!values) continue;
+      for (const field of form.querySelectorAll<Field>("[name]")) {
+        const value = values.get(field.name);
+        if (value === undefined) continue;
+        if (
+          field instanceof HTMLSelectElement &&
+          !Array.from(field.options).some(
+            (o) => o.value === value && !o.disabled,
+          )
+        )
+          continue;
+        field.value = value;
+        field.dataset.dirty = "1";
+        field.dispatchEvent(new Event("change"));
+        changed = true;
+      }
+      const box = form.closest("details");
+      if (box) box.open = true;
+    }
+  };
+}
+panel.addEventListener("input", (event) => {
+  if (event.target instanceof HTMLElement) event.target.dataset.dirty = "1";
+  changed = true;
+});
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (
+    sender.id !== chrome.runtime.id ||
+    msg.type !== "rehub:imported" ||
+    !active ||
+    !shown ||
+    panel.inert ||
+    msg.source !== active.source ||
+    msg.external_id !== active.conversation.external_id
+  )
+    return;
+  const chat = active,
+    card = shown;
+  if (changed) {
+    status("Есть новые сообщения. Сохраните изменения и обновите карточку.");
     return;
   }
-  show("login-form", false);
-  show("logout", true);
-  await chrome.action.setBadgeText({ text: "" });
-  client = new CrmClient(settings);
-  try {
-    let session;
-    try {
-      session = await client.session();
-    } catch (error) {
-      // Ключ отозван или истёк: показываем вход вместо ошибки.
-      if (error instanceof CrmError && error.status === 401) {
-        await chrome.runtime.sendMessage({ type: "rehub:logout" });
-        await start();
-        status("Доступ закончился. Войдите снова.", true);
-        return;
+  void client
+    .workspace(ref(chat), card.lead.id)
+    .then((result) => {
+      if (active === chat && shown === card && !panel.inert && !changed) {
+        if (
+          card.lead.awaiting_reply_since !== result.lead.awaiting_reply_since ||
+          card.lead.deferred_until !== result.lead.deferred_until
+        )
+          cardView(chat, result);
       }
-      throw error;
+    })
+    .catch((e) => {
+      if (active === chat) {
+        reset();
+        report(e);
+      }
+    });
+});
+function cardView(chat: Chat, card: Card) {
+  if (active !== chat) return;
+  shown = card;
+  changed = false;
+  heading(chat);
+  const execute: Parameters<typeof renderCard>[3] = (action, data, text) =>
+    void guard(chat, async () => {
+      const key =
+        action === "edit"
+          ? "stage" in data
+            ? "stage"
+            : "contact_target"
+          : action === "task"
+            ? "kind"
+            : action === "comment"
+              ? "text"
+              : action === "call"
+                ? "outcome"
+                : "";
+      const restore = drafts(key);
+      const updated = await client.workspace(ref(chat), card.lead.id, {
+        ...data,
+        action,
+        version: card.lead.version,
+      });
+      if (active !== chat) return;
+      cardView(chat, updated);
+      if (updated.lead.id === card.lead.id) restore();
+      else await sync(chat);
+      status(text);
+    });
+  renderCard(panel, card, options, execute);
+  const pending = () =>
+    Object.values(card.assistant || {}).some(
+      (agent) =>
+        agent?.run &&
+        ["pending", "sending", "retry"].includes(agent.run.status),
+    );
+  async function refreshAssistant() {
+    if (active !== chat || shown !== card || !pending()) return;
+    try {
+      const now = await current();
+      if (active !== chat || shown !== card || !same(chat, now)) return;
+      const updated = await client.workspace(ref(chat), card.lead.id);
+      if (active !== chat || shown !== card) return;
+      card.assistant = updated.assistant;
+      const box = panel.querySelector<HTMLElement>("#assistant");
+      if (box) showAssistant(box, card, execute);
+      if (pending()) window.setTimeout(refreshAssistant, 6000);
+      else status();
+    } catch (error) {
+      if (active === chat && shown === card) report(error);
     }
-    $("account").textContent = `${session.company} · ${session.user}`;
-    read = await readActiveTab();
-    $("chat-title").textContent = read.conversation.title;
-    $("chat-meta").textContent = `${read.messages.length} сообщ. на странице`;
-    $("warnings").replaceChildren(
-      ...read.warnings.map((w) =>
-        Object.assign(document.createElement("li"), { textContent: w }),
+  }
+  if (pending()) window.setTimeout(refreshAssistant, 3000);
+  panel.append(
+    details(
+      "Синхронизация включена",
+      el("p", "Пока открыт чат, загруженные сообщения передаются в CRM."),
+      ...chat.warnings.map((w) => el("p", w)),
+      button(
+        "Синхронизировать сейчас",
+        () =>
+          void guard(chat, async () => {
+            await sync(chat);
+            if (chat === active) status("Запрошена синхронизация");
+          }),
+      ),
+      button(
+        "Отключить синхронизацию",
+        () => {
+          if (
+            !confirm(
+              "Остановить передачу? Сохранённая переписка останется в карточке.",
+            )
+          )
+            return;
+          void guard(chat, async () => {
+            const result = await client.untrack(ref(chat));
+            await sync(chat);
+            await display(chat, result);
+          });
+        },
+        "danger",
+      ),
+    ),
+  );
+}
+async function display(chat: Chat, state: ChatStatus) {
+  if (active !== chat) return;
+  if (state.tracked && state.lead) {
+    const data = await client.workspace(ref(chat), state.lead.id);
+    if (chat === active) {
+      cardView(chat, data);
+      status();
+    }
+    return;
+  }
+  shown = undefined;
+  heading(chat);
+  status();
+  const box = el("section"),
+    phone = chatPhone(chat);
+  panel.append(box);
+  const connect = (job: () => Promise<ChatStatus>) =>
+    void guard(chat, async () => {
+      const result = await job();
+      await sync(chat);
+      await display(chat, result);
+    });
+  const track = (id: string) =>
+    connect(() =>
+      client.track(ref(chat), chat.conversation.title.slice(0, 200), id),
+    );
+  const notice = el(
+    "p",
+    "После привязки загруженные и новые сообщения этого чата будут передаваться в CRM, пока он открыт.",
+  );
+  if (state.lead) {
+    box.append(
+      el("strong", state.lead.client_name + " · " + state.lead.title),
+      el("p", "Синхронизация выключена. История сохранена."),
+      notice,
+      button("Возобновить", () => track(state.lead!.id), "primary"),
+    );
+    return;
+  }
+  const search = input("q", "", "search", false, 160);
+  search.placeholder = "Имя, телефон или название";
+  const select = choose("lead", []),
+    note = el("p");
+  const link = button(
+    "Привязать и синхронизировать",
+    () => {
+      if (select.value) track(select.value);
+    },
+    "primary",
+  );
+  const fill = (items: LeadOption[]) => {
+    select.replaceChildren(
+      new Option("Выберите обращение", ""),
+      ...items.map(
+        (l) =>
+          new Option(l.client_name + " · " + l.title + " · " + l.stage, l.id),
       ),
     );
-    show("chat", true);
-    const current = await client.status(chatRef(read));
-    renderStatus(current);
-    if (!current.tracked) await suggestLeads(read);
-    status("");
-  } catch (error) {
-    status(message(error), true);
+    select.hidden = !items.length;
+    link.disabled = true;
+    link.hidden = !items.length;
+  };
+  select.onchange = () => (link.disabled = !select.value);
+  fill([]);
+  box.append(field("Найти обращение", search), note, select, notice, link);
+  const person = input(
+    "caller_name",
+    chat.conversation.title.slice(0, 240),
+    "text",
+    true,
+  );
+  const number = input("phone", phone ? "+" + phone : "", "tel", false, 40);
+  const rel = choose("relationship", [
+    ["", "Сам пациент"],
+    ...[
+      "Мать",
+      "Отец",
+      "Жена",
+      "Муж",
+      "Сын",
+      "Дочь",
+      "Брат",
+      "Сестра",
+      "Другой родственник",
+      "Друг или знакомый",
+    ].map((v) => [v, v]),
+  ]);
+  const patient = input("patient_name"),
+    pref = preferences();
+  rel.onchange = () => {
+    patient.parentElement!.hidden = patient.disabled = !rel.value;
+    pref.caller(!!rel.value);
+  };
+  const branch = choose(
+    "branch_id",
+    options.branches.map((b) => [b.id, b.name]),
+    options.branch_id,
+  );
+  branch.required = true;
+  const create = details(
+    "Новая заявка",
+    form(
+      "Создать и синхронизировать",
+      (d) =>
+        connect(() =>
+          client.createLead(ref(chat), chat.conversation.title, {
+            ...d,
+            caller_name: d.caller_name,
+            phone: d.phone,
+            relationship: d.relationship,
+          }),
+        ),
+      field("Кто пишет", person),
+      field("Телефон собеседника", number),
+      field("Кто обращается", rel),
+      field("Имя пациента, если известно", patient),
+      field("Филиал", branch),
+      details("Условия связи", ...pref.fields),
+      el("p", "Вы станете ответственным. " + notice.textContent),
+    ),
+  );
+  panel.append(create);
+  rel.dispatchEvent(new Event("change"));
+  let seq = 0;
+  async function find() {
+    const n = ++seq,
+      q = search.value.trim();
+    fill([]);
+    note.textContent = "Ищем…";
+    try {
+      const items = q
+        ? (await client.leads(q)).items
+        : phone
+          ? (await client.match(phone)).items
+          : [];
+      if (n !== seq || active !== chat) return;
+      fill(items);
+      note.textContent = items.length
+        ? q
+          ? "Выберите нужную карточку."
+          : "Есть совпадения по номеру. Проверьте, кто пишет."
+        : q || phone
+          ? "Совпадений нет. Проверьте имя перед созданием."
+          : "Введите имя или номер для поиска.";
+      if (n === 1 && !items.length) create.open = true;
+    } catch (e) {
+      if (active === chat && n === seq) report(e);
+    }
+  }
+  let timer = 0;
+  search.oninput = () => {
+    seq++;
+    fill([]);
+    clearTimeout(timer);
+    timer = window.setTimeout(() => void find(), 300);
+  };
+  await find();
+}
+async function check() {
+  if (!ready || polling) return;
+  const epoch = generation;
+  polling = true;
+  try {
+    const chat = await current();
+    if (epoch !== generation) return;
+    if (same(active, chat)) {
+      if (active && active.count !== chat.count) {
+        active.count = chat.count;
+        const meta = panel.querySelector("div > p");
+        if (meta)
+          meta.textContent =
+            chat.source + " · сообщений на странице " + chat.count;
+      }
+      return;
+    }
+    reset();
+    active = chat;
+    status("Загружаем обращение…");
+    void client
+      .status(ref(chat))
+      .then((result) => display(chat, result))
+      .catch((e) => {
+        if (active === chat) report(e);
+      });
+  } catch (e) {
+    if (epoch === generation) {
+      if (active) reset();
+      report(e);
+    }
+  } finally {
+    polling = false;
   }
 }
-
-$("login-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  status("Подтвердите доступ в открывшемся окне CRM…");
-  // Вход выполняет фоновый worker: окно входа закрывает popup.
+async function start() {
+  reset();
+  ready = false;
+  const epoch = generation;
+  const settings = await loadSettings();
+  if (epoch !== generation) return;
+  $("account").textContent = "";
+  $("login").hidden = !!settings.key;
+  $("logout").hidden = !settings.key;
+  if (!settings.key) {
+    status("Войдите и откройте личный чат в мессенджере.");
+    return;
+  }
+  client = new CrmClient(settings);
+  try {
+    const session = await client.session();
+    if (epoch !== generation) return;
+    $("account").textContent = session.company + " · " + session.user;
+    if (!session.workspace) {
+      status("Для управления обращениями выйдите и войдите заново.");
+      return;
+    }
+    options = session.workspace;
+    ready = true;
+    await check();
+  } catch (e) {
+    if (epoch === generation) report(e);
+  }
+}
+$("refresh").onclick = () => void start();
+$("logout").onclick = async () => {
+  reset();
+  ready = false;
+  await chrome.runtime.sendMessage({ type: "rehub:logout" });
+  await start();
+};
+$("login").onclick = async () => {
+  status("Подтвердите доступ в окне CRM…");
   const result = await chrome.runtime.sendMessage({ type: "rehub:login" });
   if (result?.ok) await start();
   else status(result?.error || "Вход не выполнен.", true);
-});
-
-$("logout").addEventListener("click", async () => {
-  await chrome.runtime.sendMessage({ type: "rehub:logout" });
-  show("chat", false);
-  $("account").textContent = "";
-  await start();
-});
-
-let timer = 0;
-$("lead-search").addEventListener("input", () => {
-  clearTimeout(timer);
-  timer = window.setTimeout(async () => {
-    try {
-      fillLeads(
-        (await client!.leads($<HTMLInputElement>("lead-search").value)).items,
-      );
-      $("match-note").textContent = "";
-    } catch (error) {
-      status(message(error), true);
-    }
-  }, 250);
-});
-
-$("track").addEventListener("change", async () => {
-  if (!client || !read || !$<HTMLInputElement>("track").checked) return;
-  try {
-    const current = await client.track(
-      chatRef(read),
-      read.conversation.title,
-      $<HTMLSelectElement>("lead").value,
-    );
-    renderStatus(current);
-    await chrome.runtime.sendMessage({ type: "rehub:status-changed" });
-    if (tabId) await chrome.tabs.sendMessage(tabId, { type: "rehub:resync" });
-    status("Чат отслеживается. Сообщения передаются в CRM.");
-  } catch (error) {
-    $<HTMLInputElement>("track").checked = false;
-    status(message(error), true);
-  }
-});
-
-$("create-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!client || !read) return;
-  try {
-    const current = await client.createLead(
-      chatRef(read),
-      read.conversation.title,
-      {
-        caller_name: $<HTMLInputElement>("create-name").value,
-        relationship: $<HTMLSelectElement>("create-relationship").value,
-        phone: $<HTMLInputElement>("create-phone").value,
-      },
-    );
-    renderStatus(current);
-    await chrome.runtime.sendMessage({ type: "rehub:status-changed" });
-    if (tabId) await chrome.tabs.sendMessage(tabId, { type: "rehub:resync" });
-    status("Обращение создано, чат отслеживается.");
-  } catch (error) {
-    status(message(error), true);
-  }
-});
-
-$("untrack").addEventListener("click", async () => {
-  if (!client || !read) return;
-  try {
-    renderStatus(await client.untrack(chatRef(read)));
-    await chrome.runtime.sendMessage({ type: "rehub:status-changed" });
-    $<HTMLInputElement>("track").checked = false;
-    await suggestLeads(read);
-    status("Отслеживание выключено. Уже переданные сообщения остаются в CRM.");
-  } catch (error) {
-    status(message(error), true);
-  }
-});
-
-$("sync").addEventListener("click", async () => {
-  if (!tabId) return;
-  try {
-    await chrome.runtime.sendMessage({ type: "rehub:status-changed" });
-    await chrome.tabs.sendMessage(tabId, { type: "rehub:resync" });
-    status("Синхронизация запущена.");
-  } catch {
-    status("Обновите страницу мессенджера и попробуйте снова.", true);
-  }
-});
-
+};
+chrome.tabs.onActivated.addListener(() => void check());
+window.setInterval(() => void check(), 900);
 void start();

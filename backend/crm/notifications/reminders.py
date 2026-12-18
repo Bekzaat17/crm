@@ -70,11 +70,13 @@ def schedule_reminders(now=None):
 
     tasks = (
         FollowUpTask.objects.filter(
+            cancelled_at__isnull=True,
             completed_at__isnull=True,
             due_at__lte=now,
             due_at__gt=since,
             lead__assignee__is_active=True,
         )
+        .exclude(kind="call", lead__contact_target="none")
         .filter(_not_sent("task", "pk", "due_at", "lead__assignee__user_id"))
         .select_related("lead__assignee__user")
     )
@@ -90,6 +92,7 @@ def schedule_reminders(now=None):
             stage__kind=PipelineStage.Kind.OPEN,
             assignee__is_active=True,
         )
+        .exclude(contact_target="none")
         .filter(_not_sent("contact", "pk", "next_contact_at", "assignee__user_id"))
         .select_related("assignee__user")
     )

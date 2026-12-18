@@ -1,5 +1,10 @@
+import { Suspense } from "react";
 import { InboxPage } from "@/components/intake/inbox-page";
 
 export default function Inbox() {
-  return <InboxPage />;
+  return (
+    <Suspense>
+      <InboxPage />
+    </Suspense>
+  );
 }

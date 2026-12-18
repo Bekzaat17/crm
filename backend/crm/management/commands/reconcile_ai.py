@@ -1,0 +1,60 @@
+"""Сверка полной выгрузки платных запросов за закрытый день Алматы."""
+
+import csv
+from datetime import date
+
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+from django.utils import timezone
+
+from crm.assistant.billing import control
+from crm.assistant.models import UsageAttempt
+
+
+class Command(BaseCommand):
+    help = "Сопоставить CSV request,cost (микротенге) с попытками за день. Расхождение остановит новые вызовы."
+
+    def add_arguments(self, parser):
+        parser.add_argument("day", type=date.fromisoformat)
+        parser.add_argument("source")
+
+    def handle(self, day, source, **options):
+        if day >= timezone.localdate():
+            raise CommandError("Выберите завершившийся день.")
+        actual = {}
+        try:
+            with open(source, encoding="utf-8-sig", newline="") as f:
+                rows = csv.DictReader(f, strict=True)
+                if rows.fieldnames != ["request", "cost"]:
+                    raise ValueError
+                for item in rows:
+                    key = item["request"].strip()
+                    cost = int(item["cost"])
+                    if not key or key in actual or cost < 0 or None in item:
+                        raise ValueError
+                    actual[key] = cost
+        except (csv.Error, ValueError, AttributeError, OSError, TypeError) as exc:
+            raise CommandError(
+                "Проверьте CSV. Нужны уникальные request и целочисленные cost."
+            ) from exc
+        failures = 0
+        count = 0
+        with transaction.atomic():
+            cfg = control()
+            for row in UsageAttempt.objects.filter(day=day, ceiling__gt=0).iterator():
+                count += 1
+                if (
+                    not row.request_id
+                    or row.cost is None
+                    or actual.pop(row.request_id, None) != row.cost
+                    or row.state not in ("done", "error", "verified")
+                ):
+                    failures += 1
+            if failures or actual:
+                cfg.stopped = True
+                cfg.save(update_fields=["stopped"])
+        if failures or actual:
+            raise CommandError(
+                f"ИИ остановлен. Не совпали {failures} записей CRM, лишних у провайдера {len(actual)}."
+            )
+        self.stdout.write(f"Сверено операций за {day}: {count}.")

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { NewInquiry } from "./new-inquiry";
 import {
   ArrowRight,
   CalendarClock,
@@ -71,7 +72,9 @@ export function MyDayPage() {
   );
   const taskLink = (task: Task) => (
     <li key={task.id}>
-      <Link href={`${base}/leads/${task.lead_id}`}>
+      <Link
+        href={`${base}/leads/${task.lead_id}${task.aftercare ? "#aftercare" : ""}`}
+      >
         <strong>
           {task.kind_label}: {task.title}
         </strong>
@@ -88,6 +91,7 @@ export function MyDayPage() {
         eyebrow={organization.name}
         title={`Здравствуйте${first ? `, ${first}` : ""}`}
         description="Что сделать сегодня по вашим обращениям."
+        actions={<NewInquiry refresh={reload} />}
       />
       <ErrorAlert message={error} onRetry={reload} />
       {!data ? (
@@ -114,7 +118,7 @@ export function MyDayPage() {
               icon={MessageCircleWarning}
               section={data.waiting}
               empty="Всем ответили."
-              more={`${base}/inbox`}
+              more={`${base}/inbox?mine=1`}
               render={(lead) =>
                 leadLink(
                   lead,
@@ -127,7 +131,7 @@ export function MyDayPage() {
               icon={Clock3}
               section={data.overdue}
               empty="Просроченных задач нет."
-              more={`${base}/tasks`}
+              more={`${base}/tasks?mine=1&status=overdue`}
               render={taskLink}
             />
             <Block
@@ -135,7 +139,7 @@ export function MyDayPage() {
               icon={CalendarClock}
               section={data.today}
               empty="На сегодня задач больше нет."
-              more={`${base}/tasks`}
+              more={`${base}/tasks?mine=1&status=today`}
               render={taskLink}
             />
             <Block
@@ -143,7 +147,7 @@ export function MyDayPage() {
               icon={PhoneCall}
               section={data.contacts}
               empty="Запланированных контактов на сегодня нет."
-              more={`${base}/tasks`}
+              more={`${base}/tasks?mine=1&status=contacts`}
               render={(lead) =>
                 leadLink(lead, formatShort(lead.next_contact_at))
               }

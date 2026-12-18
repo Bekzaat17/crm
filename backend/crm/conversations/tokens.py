@@ -63,6 +63,7 @@ def issue_token(actor, company_id, data):
         organization_id=company_id,
         user=member.user,
         name=clean_text(data.get("name", "Браузер"), "Название", 80),
+        workspace=data.get("workspace") is True,
         token_hash=digest(secret),
         expires_at=timezone.now() + TTL,
     )
@@ -137,7 +138,11 @@ def authorize_extension(actor, data):
     if not isinstance(state, str) or not STATE.match(state):
         raise ApiError("Некорректный запрос подключения расширения.")
     company_id = identifier(data.get("company_id"))
-    token, secret = issue_token(actor, company_id, {"name": "Расширение браузера"})
+    token, secret = issue_token(
+        actor,
+        company_id,
+        {"name": "Расширение браузера", "workspace": data.get("workspace") is True},
+    )
     fragment = urlencode(
         {
             "token": secret,

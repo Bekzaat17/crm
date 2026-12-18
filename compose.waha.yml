@@ -1,0 +1,30 @@
+# Изолированный номер для локальной CRM. Для другого номера нужен отдельный
+# проект Compose, порт, ключ и запись CRM_WAHA_NODES. Том сессии не разделять.
+name: rehubpro-crm-wa
+services:
+  waha:
+    image: ${CRM_WAHA_IMAGE:?Choose a pinned WAHA image}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CRM_WAHA_PORT:-3310}:3000"
+    environment:
+      WAHA_API_KEY: ${CRM_WAHA_KEY:?Set an independent random API key}
+      WAHA_PRINT_QR: "false"
+      WAHA_DASHBOARD_ENABLED: "false"
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WAHA_EVENTS_DOWNLOAD_MEDIA: "false"
+      WAHA_LOG_LEVEL: warn
+      WAHA_AUTO_START_DELAY_SECONDS: "2"
+      NODE_OPTIONS: --max-old-space-size=640
+      TZ: Asia/Almaty
+    volumes:
+      - sessions:/app/.sessions
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+volumes:
+  sessions:

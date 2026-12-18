@@ -54,6 +54,11 @@ def classify(reply, operation_id):
         ):
             return "delivered", "", str(resident_id)
         return "retry", "invalid_response", ""
+    if (
+        reply.status == 409
+        and reply.data.get("error") == "Справочник зависимостей изменился."
+    ):
+        return "conflict", "catalog_changed", ""
     if reply.status == 409:
         return "conflict", "remote_conflict", ""
     if reply.status in (401, 403):
@@ -99,6 +104,9 @@ def deliver_one(transport: Transport | None = None):
     job = claim_next()
     if job is None:
         return False
+    if job.lead.stage.kind != "admitted":
+        finish(job, "cancelled", "stage_changed")
+        return True
     center = job.center
     if not center.is_active or not center.verified_at:
         finish(job, "blocked", "connection_inactive")
@@ -112,6 +120,12 @@ def deliver_one(transport: Transport | None = None):
             str(job.id),
         )
         status, error, resident_id = classify(reply, job.id)
+        if (
+            status == "delivered"
+            and job.payload.get("schema_version") == 2
+            and reply.data.get("schema_version") != 2
+        ):
+            status, error, resident_id = "retry", "invalid_response", ""
         finish(job, status, error, reply.status, resident_id, reply.retry_after)
     except ApiError:
         finish(job, "blocked", "connection_configuration")

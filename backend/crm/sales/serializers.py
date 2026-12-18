@@ -1,3 +1,6 @@
+from django.utils import timezone
+
+
 def client_data(c, detail=False):
     data = dict(
         id=str(c.id),
@@ -23,12 +26,28 @@ def client_data(c, detail=False):
 
 
 # Связи, которые читает lead_data: выборки для списков подгружают их сразу.
-LEAD_RELATED = ("client", "assignee__user", "stage", "caller", "referrer")
+LEAD_RELATED = (
+    "client",
+    "assignee__user",
+    "stage",
+    "caller",
+    "referrer",
+    "waiting_branch",
+)
 
 
 def lead_data(lead):
     return dict(
         id=str(lead.id),
+        language=lead.language,
+        preferred_channel=lead.preferred_channel,
+        contact_target=lead.contact_target,
+        contact_hours=lead.contact_hours,
+        waiting_branch_id=str(lead.waiting_branch_id) if lead.waiting_branch_id else "",
+        waiting_branch_name=lead.waiting_branch.name if lead.waiting_branch_id else "",
+        deferred_until=lead.deferred_until.isoformat()
+        if lead.deferred_until and lead.deferred_until > timezone.now()
+        else "",
         title=lead.title,
         client_id=str(lead.client_id),
         client_name=lead.client.name,

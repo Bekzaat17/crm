@@ -8,6 +8,9 @@ from crm.organizations.models import Branch, Membership, Organization
 
 
 class Client(models.Model):
+    hidden_by = models.ManyToManyField(
+        Membership, blank=True, related_name="hidden_clients"
+    )
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     created_by = models.ForeignKey(User, on_delete=models.PROTECT)
@@ -124,7 +127,41 @@ class Readiness(models.TextChoices):
     UNAWARE = "unaware", "Не знает об обращении"
 
 
+class Language(models.TextChoices):
+    RU = "ru", "Русский"
+    KK = "kk", "Қазақша"
+
+
+class Channel(models.TextChoices):
+    CALL = "call", "Звонок"
+    WHATSAPP = "whatsapp", "WhatsApp"
+    TELEGRAM = "telegram", "Telegram"
+
+
+class Recipient(models.TextChoices):
+    PATIENT = "patient", "Только пациент"
+    CALLER = "caller", "Только контактное лицо"
+    NONE = "none", "Не связываться"
+
+
 class Lead(models.Model):
+    language = models.CharField(max_length=2, choices=Language.choices, blank=True)
+    preferred_channel = models.CharField(
+        max_length=12, choices=Channel.choices, blank=True
+    )
+    contact_target = models.CharField(
+        max_length=10, choices=Recipient.choices, blank=True
+    )
+    contact_hours = models.CharField(max_length=80, blank=True)
+    deferred_until = models.DateTimeField(null=True, blank=True, db_index=True)
+    waiting_branch = models.ForeignKey(
+        Branch,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="waiting_leads",
+    )
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
     client = models.ForeignKey(Client, on_delete=models.PROTECT, related_name="leads")
@@ -176,6 +213,7 @@ class Lead(models.Model):
             self.first_response_at = at
 
     def message_received(self, at):
+        self.deferred_until = None
         if self.awaiting_reply_since is None:
             self.awaiting_reply_since = at
 
@@ -237,7 +275,7 @@ class LeadStageChange(models.Model):
     to_stage = models.ForeignKey(
         PipelineStage, on_delete=models.PROTECT, related_name="+"
     )
-    actor = models.ForeignKey(User, on_delete=models.PROTECT)
+    actor = models.ForeignKey(User, null=True, on_delete=models.PROTECT)
     at = models.DateTimeField(default=timezone.now)
 
     class Meta:

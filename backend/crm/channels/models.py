@@ -17,6 +17,7 @@ class ChannelAccount(models.Model):
 
     class Provider(models.TextChoices):
         TELEGRAM = "telegram_bot", "Telegram-бот"
+        WAHA = "waha", "WhatsApp по QR"
         WHATSAPP = "whatsapp_cloud", "WhatsApp Business (Cloud API)"
         INSTAGRAM = "instagram_login", "Instagram Direct"
 
@@ -28,6 +29,9 @@ class ChannelAccount(models.Model):
     name = models.CharField(max_length=120)
     # Видимый идентификатор: имя бота или ID номера WhatsApp — не секрет.
     external_id = models.CharField(max_length=120)
+    auto_reply = models.BooleanField(default=False)
+    last_checked = models.DateTimeField(null=True)
+    waha_slot = models.CharField(max_length=80, null=True, unique=True)
     credentials = models.TextField()
     webhook_secret_hash = models.CharField(max_length=64, blank=True)
     source = models.CharField(max_length=120, blank=True)
@@ -52,7 +56,12 @@ class ChannelAccount(models.Model):
             ),
             models.CheckConstraint(
                 condition=models.Q(
-                    provider__in=["telegram_bot", "whatsapp_cloud", "instagram_login"]
+                    provider__in=[
+                        "telegram_bot",
+                        "whatsapp_cloud",
+                        "instagram_login",
+                        "waha",
+                    ]
                 ),
                 name="crm_valid_channel_provider",
             ),
@@ -68,7 +77,15 @@ class ChannelDelivery(models.Model):
         RETRY = "retry", "Повтор отправки"
         SENT = "sent", "Отправлено"
         FAILED = "failed", "Не отправлено"
+        UNKNOWN = "unknown", "На сверке"
 
+    automatic_for = models.OneToOneField(
+        "crm.Message",
+        null=True,
+        on_delete=models.PROTECT,
+        related_name="automatic_delivery",
+    )
+    dispatch_started = models.DateTimeField(null=True)
     message = models.OneToOneField(
         "crm.Message",
         on_delete=models.CASCADE,
@@ -92,3 +109,16 @@ class ChannelDelivery(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["status", "next_attempt_at"])]
+
+
+class ChatAlias(models.Model):
+    account = models.ForeignKey(ChannelAccount, on_delete=models.CASCADE)
+    conversation = models.ForeignKey("crm.Conversation", on_delete=models.CASCADE)
+    address = models.CharField(max_length=200)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "address"], name="crm_unique_chat_alias"
+            )
+        ]

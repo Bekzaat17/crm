@@ -161,6 +161,7 @@ class CheckinTests(AftercareFixtures):
             {"version": task.version, "due_at": task.due_at.isoformat()},
         )
         self.assertEqual(moved.status_code, 200)
+        self.assertTrue(moved.json()["aftercare"])
 
     def test_finishing_plan_completes_case(self):
         while (checkin := self.first_open()) is not None:

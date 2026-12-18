@@ -12,6 +12,7 @@ from crm.organizations.models import Branch, Membership
 from crm.organizations.permissions import Perm, can
 
 from . import events
+from .followup import apply_queue
 from .lead_changes import PROFILE_RULES, ChangeContext, apply_changes
 from .models import Client, Lead, LeadActivity, LeadStageChange, RelatedContact
 from .pipeline import initial_stage
@@ -34,6 +35,14 @@ def update_client(actor, company_id, client_id, data):
     member = get_membership(actor, company_id)
     client = find_client(member, client_id, lock=True)
     require_version(client, data, "Карточка изменилась. Откройте её заново.")
+    if "hidden" in data:
+        if type(data["hidden"]) is not bool or set(data) - {"hidden", "version"}:
+            raise ApiError("Измените видимость отдельным действием.")
+        if data["hidden"]:
+            client.hidden_by.add(member)
+        else:
+            client.hidden_by.remove(member)
+        return client
     for key, value in client_fields(data).items():
         setattr(client, key, value)
     client.version += 1
@@ -201,7 +210,24 @@ def update_lead(actor, company_id, lead_id, data):
     changes = apply_changes(
         lead, data, ChangeContext(member, company_id, company_assignee)
     )
+    changes.extend(apply_queue(lead, data, company_branch))
     if lead.stage_id != previous_stage_id:
+        if lead.stage.kind != "admitted":
+            if lead.stage.kind != "open":
+                lead.awaiting_reply_since = None
+            active = lead.transfers.select_for_update().filter(
+                status__in=["pending", "retry", "sending"]
+            )
+            for transfer in active:
+                if transfer.status == "sending":
+                    raise ApiError(
+                        "Идёт передача в центр. Дождитесь результата перед сменой этапа.",
+                        409,
+                    )
+                transfer.status = "cancelled"
+                transfer.last_error = "stage_changed"
+                transfer.save(update_fields=["status", "last_error"])
+                changes.append("Отменена передача в центр")
         lead.mark_responded(timezone.now())
     lead.version += 1
     lead.save()

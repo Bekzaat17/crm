@@ -5,7 +5,7 @@ import { bucketLabel, number } from "./format";
 import { SERIES, type Bucket, type SeriesPoint } from "./types";
 
 const HEIGHT = 220;
-const PAD = { top: 12, right: 4, bottom: 26, left: 30 };
+const PAD = { top: 12, right: 10, bottom: 26, left: 44 };
 const GAP = 2;
 
 /** Целые «круглые» деления оси: шаг 1, 2 или 5 × 10ⁿ. */
@@ -43,7 +43,7 @@ export function ColumnChart({
   const plotW = width - PAD.left - PAD.right;
   const plotH = HEIGHT - PAD.top - PAD.bottom;
   const slot = plotW / Math.max(1, points.length);
-  const bar = Math.min(24, Math.max(4, (slot * 0.7 - GAP) / 2));
+  const bar = Math.min(24, Math.max(1, (slot * 0.85 - GAP) / 2));
   const y = (v: number) => PAD.top + plotH - (v / top) * plotH;
   const labelEvery = Math.max(1, Math.ceil(points.length / (plotW / 56)));
   const current = active === null ? null : points[active];
@@ -105,7 +105,7 @@ export function ColumnChart({
               {i % labelEvery === 0 && (
                 <text
                   className="chart-axis"
-                  x={center}
+                  x={Math.min(center, width - 26)}
                   y={HEIGHT - 6}
                   textAnchor="middle"
                 >

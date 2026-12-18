@@ -27,14 +27,18 @@ def monday_of(value):
     return day - timedelta(days=day.weekday())
 
 
-def week(member, start="", kind=""):
+def week(member, start="", kind="", *, mine=False):
     monday = monday_of(start)
+    queryset = of_kind(tasks_for(member), kind)
+    if mine:
+        queryset = queryset.filter(lead__assignee=member)
     tasks = list(
-        of_kind(tasks_for(member), kind)
-        .filter(
+        queryset.filter(
+            cancelled_at__isnull=True,
             due_at__gte=start_of_day(monday),
             due_at__lt=start_of_day(monday + timedelta(days=DAYS)),
         )
+        .exclude(kind="call", lead__contact_target="none", completed_at__isnull=True)
         .select_related(*TASK_RELATED)
         .order_by("due_at", "id")[: LIMIT + 1]
     )

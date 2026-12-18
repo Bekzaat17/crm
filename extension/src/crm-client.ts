@@ -19,6 +19,65 @@ export type ImportResult = {
 };
 export type ChatRef = { source: Source; external_id: string };
 
+export type Options = {
+  company_id: string;
+  branch_id: string;
+  branches: { id: string; name: string }[];
+  stages: { id: string; name: string; kind: string }[];
+};
+export type Task = {
+  id: string;
+  version: number;
+  title: string;
+  kind_label: string;
+  due_at: string;
+  overdue: boolean;
+  aftercare: boolean;
+};
+export type Lead = {
+  id: string;
+  version: number;
+  title: string;
+  client_name: string;
+  caller_name: string;
+  caller_relationship: string;
+  stage: string;
+  stage_label: string;
+  stage_kind: string;
+  assignee_name: string;
+  language: string;
+  contact_target: string;
+  contact_hours: string;
+  preferred_channel: string;
+  branch_id: string;
+  waiting_branch_id: string;
+  waiting_branch_name: string;
+  deferred_until: string;
+  next_contact_at: string;
+  refusal_reason: string;
+  urgent: boolean;
+  awaiting_reply_since: string;
+};
+export type AgentRun = {
+  id: string;
+  status: string;
+  result: {
+    summary?: string;
+    next_step?: string;
+    draft?: string;
+    handoff?: boolean;
+  };
+};
+export type Card = {
+  assistant?: Partial<
+    Record<"analysis" | "draft", { price: number; run: AgentRun | null }>
+  >;
+  warning: string;
+  lead: Lead;
+  tasks: Task[];
+  cancelled: Task[];
+  total: number;
+};
 export type NewLeadPerson = {
   caller_name: string;
   relationship: string;
@@ -65,19 +124,19 @@ export class CrmClient {
   }
 
   session() {
-    return this.call<{ company: string; user: string }>("session/");
+    return this.call<{
+      company: string;
+      user: string;
+      workspace: Options | null;
+    }>("session/");
   }
 
   leads(query: string) {
-    return this.call<{ items: LeadOption[] }>(
-      `leads/?q=${encodeURIComponent(query)}`,
-    );
+    return this.call<{ items: LeadOption[] }>("leads/", { q: query });
   }
 
   match(phone: string) {
-    return this.call<{ items: LeadOption[] }>(
-      `match/?phone=${encodeURIComponent(phone)}`,
-    );
+    return this.call<{ items: LeadOption[] }>("match/", { phone });
   }
 
   /** POST, а не GET: идентификатор чата (для WhatsApp — номер) не должен
@@ -103,38 +162,92 @@ export class CrmClient {
     });
   }
 
+  workspace(
+    chat: ChatRef,
+    lead_id: string,
+    data: Record<string, unknown> = {},
+  ) {
+    return this.call<Card>("workspace/", { ...data, ...chat, lead_id });
+  }
+
   untrack(chat: ChatRef) {
     return this.call<ChatStatus>("conversations/untrack/", chat);
   }
 
-  importFragment(read: ReadResult, leadId: string, key: string) {
-    return this.call<ImportResult>("imports/", {
-      idempotency_key: key,
-      source: read.source,
-      lead_id: leadId,
-      conversation: {
-        external_id: read.conversation.external_id.slice(0, 200),
-        title: read.conversation.title.slice(0, 200) || "Диалог",
-      },
-      // Лимиты сервера: одно длинное сообщение не должно блокировать весь чат.
-      messages: read.messages.slice(-500).map((m) => ({
-        ...m,
-        external_id: m.external_id?.slice(0, 200),
-        author: m.author.slice(0, 200),
-        text: m.text.length > LIMIT ? `${m.text.slice(0, LIMIT - 1)}…` : m.text,
-      })),
-      history_note: read.note.slice(0, 300),
-    });
+  async importFragment(read: ReadResult, leadId: string) {
+    const batches = splitMessages(read.messages);
+    let created = 0;
+    for (const [index, messages] of batches.entries()) {
+      const historyOnly = index < batches.length - 1;
+      const result = await this.call<ImportResult>("imports/", {
+        idempotency_key: await fragmentKey({ ...read, messages }, historyOnly),
+        source: read.source,
+        lead_id: leadId,
+        conversation: {
+          external_id: read.conversation.external_id.slice(0, 200),
+          title: read.conversation.title.slice(0, 200) || "Диалог",
+        },
+        messages,
+        history_only: historyOnly,
+        history_note: read.note.slice(0, 300),
+      });
+      created += result.created;
+    }
+    return { created };
   }
+}
+
+// Резервируем место для заголовка диалога и ключа операции.
+export function splitMessages(messages: ReadResult["messages"]) {
+  const encoder = new TextEncoder();
+  const groups: ReadResult["messages"][] = [];
+  const occurrences = new Map<string, number>();
+  let group: ReadResult["messages"] = [],
+    bytes = 0;
+  for (const raw of messages) {
+    const m = {
+      ...raw,
+      external_id: raw.external_id?.slice(0, 200),
+      author: raw.author.slice(0, 200),
+      text:
+        raw.text.length > LIMIT
+          ? Array.from(raw.text)
+              .slice(0, LIMIT - 1)
+              .join("") + "…"
+          : raw.text,
+    };
+    if (!m.external_id) {
+      const key = JSON.stringify([
+        m.direction,
+        m.author.trim(),
+        m.sent_at,
+        m.text.trim(),
+      ]);
+      m.occurrence = (occurrences.get(key) || 0) + 1;
+      occurrences.set(key, m.occurrence);
+    }
+    const size = encoder.encode(JSON.stringify(m)).byteLength + 1;
+    if (group.length >= 500 || bytes + size > 1900000) {
+      groups.push(group);
+      group = [];
+      bytes = 0;
+    }
+    group.push(m);
+    bytes += size;
+  }
+  if (group.length) groups.push(group);
+  return groups;
 }
 
 /** Детерминированный ключ повтора: тот же фрагмент даёт тот же ключ,
  *  поэтому повтор после потери ответа не создаёт дублей. */
-export async function fragmentKey(read: ReadResult) {
+export async function fragmentKey(read: ReadResult, historyOnly = false) {
   const material = JSON.stringify([
     read.source,
     read.conversation.external_id,
+    historyOnly,
     read.messages.map((m) => [
+      m.occurrence,
       m.external_id || "",
       m.direction,
       m.author,
@@ -153,7 +266,9 @@ export async function fragmentKey(read: ReadResult) {
 }
 
 /** Номер собеседника WhatsApp из идентификатора чата 77001234567@c.us. */
-export function chatPhone(read: ReadResult) {
-  const match = read.conversation.external_id.match(/^(\d{6,15})@c\.us$/);
+export function chatPhone(read: Pick<ReadResult, "source" | "conversation">) {
+  const match = read.conversation.external_id.match(
+    /^(\d{6,15})@(?:c\.us|s\.whatsapp\.net)$/,
+  );
   return read.source === "whatsapp" && match ? match[1] : "";
 }

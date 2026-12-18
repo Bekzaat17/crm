@@ -9,7 +9,7 @@ export function useWidth<T extends HTMLElement>(initial = 640) {
     const node = ref.current;
     if (!node) return;
     const observer = new ResizeObserver(([entry]) =>
-      setWidth(Math.max(240, Math.floor(entry.contentRect.width))),
+      setWidth(Math.max(180, Math.floor(entry.contentRect.width))),
     );
     observer.observe(node);
     return () => observer.disconnect();

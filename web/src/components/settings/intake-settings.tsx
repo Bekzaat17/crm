@@ -35,7 +35,7 @@ export function IntakeSettings() {
         branches={meta.data.branches}
         onSaved={rule.reload}
       />
-      <ChannelSettings root={root} />
+      <ChannelSettings root={root} branches={meta.data.branches} />
       <WebForms
         root={root}
         meta={meta.data}

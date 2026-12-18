@@ -105,7 +105,7 @@ class EventScenarioTests(ScenarioFixtures):
             organization=self.org,
             recipe="stage_task",
             params={
-                "stage": self.stage("Мотивация"),
+                "stage": self.stage("Согласовали поступление"),
                 "kind": "motivation",
                 "title": "",
                 "delay": DAY,
@@ -115,7 +115,7 @@ class EventScenarioTests(ScenarioFixtures):
             self.owner,
             self.org.id,
             self.stage("Новое"),
-            {"move_to": self.stage("Мотивация")},
+            {"move_to": self.stage("Согласовали поступление")},
         )
         worker.process_all()
         self.assertFalse(FollowUpTask.objects.exists())
@@ -200,7 +200,10 @@ class ScenarioSettingsTests(SalesFixtures):
             self.url("scenarios"),
             {
                 "recipe": "stage_task",
-                "params": {"stage": self.stage("Выезд"), "kind": "other"},
+                "params": {
+                    "stage": self.stage("Согласовали поступление"),
+                    "kind": "other",
+                },
             },
         )
         self.assertEqual(bad.status_code, 400)
@@ -208,7 +211,9 @@ class ScenarioSettingsTests(SalesFixtures):
             self.url("scenarios"),
             {
                 "recipe": "stage_task",
-                "params": {"stage": self.stage("Выезд", self.foreign)},
+                "params": {
+                    "stage": self.stage("Согласовали поступление", self.foreign)
+                },
             },
         )
         self.assertEqual(foreign.status_code, 400)
@@ -216,7 +221,11 @@ class ScenarioSettingsTests(SalesFixtures):
             self.url("scenarios"),
             {
                 "recipe": "stage_task",
-                "params": {"stage": self.stage("Выезд"), "kind": "visit", "delay": 120},
+                "params": {
+                    "stage": self.stage("Согласовали поступление"),
+                    "kind": "visit",
+                    "delay": 120,
+                },
             },
         )
         self.assertEqual(created.status_code, 201, created.content)

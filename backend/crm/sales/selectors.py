@@ -1,10 +1,14 @@
 """Правила видимости обращений и карточек. Область задаёт политика роли."""
 
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, F, OuterRef, Q, Window
+from django.db.models.functions import RowNumber
+from django.utils import timezone
 
 from crm.core.errors import ApiError
 from crm.core.phones import phone_digits
+from crm.core.validation import identifier
 from crm.organizations.permissions import policy_for
+from crm.work.models import FollowUpTask
 
 from .models import Client, Lead, RelatedContact
 
@@ -51,16 +55,19 @@ def global_search(member, query):
     """Карточки по ФИО и телефону и их последние обращения: [(клиент, [...])]."""
     clients = list(search_clients(member, query).order_by("name")[:SEARCH_CLIENTS])
     leads = (
-        leads_for(member)
-        .filter(client__in=clients)
-        .order_by("-updated_at")
+        first_per_group(
+            leads_for(member).filter(client__in=clients),
+            "client_id",
+            SEARCH_LEADS_PER_CLIENT,
+            "-updated_at",
+            "id",
+        )
+        .order_by("-updated_at", "id")
         .values("id", "client_id", "title", "stage__name")
     )
     by_client = {client.pk: [] for client in clients}
     for lead in leads:
-        found = by_client[lead["client_id"]]
-        if len(found) < SEARCH_LEADS_PER_CLIENT:
-            found.append(lead)
+        by_client[lead["client_id"]].append(lead)
     return [(client, by_client[client.pk]) for client in clients]
 
 
@@ -86,3 +93,52 @@ def find_lead(member, pk, lock=False):
     if not lead:
         raise ApiError("Обращение не найдено.", 404)
     return lead
+
+
+def first_per_group(queryset, group, limit, *ordering):
+    """Ограничение на группу в SQL, чтобы один клиент или этап не вытеснил другие."""
+    return queryset.annotate(
+        row_number=Window(RowNumber(), partition_by=[F(group)], order_by=list(ordering))
+    ).filter(row_number__lte=limit)
+
+
+def filtered_leads(member, params):
+    qs = leads_for(member)
+    if params.get("mine") == "1":
+        qs = qs.filter(assignee=member)
+    query = params.get("q", "").strip()[:160]
+    if query:
+        qs = qs.filter(
+            Q(title__icontains=query)
+            | Q(client__name__icontains=query)
+            | Q(client__phone__icontains=query)
+            | digits_filter("client__phone_digits", query)
+            | Q(caller__name__icontains=query)
+            | Q(caller__phone__icontains=query)
+            | digits_filter("caller__phone_digits", query)
+        )
+    scope = params.get("scope", "all")
+    if scope == "archive":
+        return qs.filter(stage__kind__in=["admitted", "refused"])
+    if scope == "deferred":
+        return qs.filter(stage__kind="open", deferred_until__gt=timezone.now())
+    if scope == "waiting":
+        qs = qs.filter(stage__kind="open", waiting_branch__isnull=False)
+        if params.get("branch"):
+            qs = qs.filter(waiting_branch_id=identifier(params["branch"]))
+        return qs
+    if scope == "open":
+        qs = qs.filter(stage__kind="open", waiting_branch__isnull=True).exclude(
+            deferred_until__gt=timezone.now()
+        )
+        if params.get("unplanned") == "1":
+            tasks = FollowUpTask.objects.filter(
+                lead_id=OuterRef("pk"),
+                cancelled_at__isnull=True,
+                completed_at__isnull=True,
+            )
+            qs = qs.filter(~Exists(tasks), next_contact_at__isnull=True)
+        return qs
+    if scope != "all":
+        raise ApiError("Неизвестный раздел воронки.")
+    return qs

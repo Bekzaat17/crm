@@ -1,5 +1,6 @@
 "use client";
-import { useRef } from "react";
+import { fromLocalInput } from "@/lib/format";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import { api, upload } from "@/lib/api";
@@ -55,6 +56,40 @@ function suggestions(
   return items;
 }
 
+function TaskProposal({ title }: { title: string }) {
+  const [selected, setSelected] = useState(false);
+  return (
+    <>
+      <label className="confirmation-check">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={(e) => setSelected(e.target.checked)}
+        />
+        Создать задачу
+      </label>
+      {selected && (
+        <>
+          <label>
+            Что сделать
+            <input
+              name="title"
+              required
+              maxLength={240}
+              defaultValue={title.slice(0, 240)}
+              pattern=".*\S.*"
+            />
+          </label>
+          <label>
+            Срок
+            <input name="due" type="datetime-local" required />
+          </label>
+        </>
+      )}
+    </>
+  );
+}
+
 function Result({
   run,
   lead,
@@ -86,31 +121,77 @@ function Result({
           ))}
         </ul>
       )}
-      {proposed.length > 0 && (
-        <div className="assistant-suggestions">
-          <span className="small muted">Помощник предлагает:</span>
-          {proposed.map((s) => (
-            <span key={s.field} className="subtle-pill">
-              {s.label}
-            </span>
-          ))}
+      {run.applied ? (
+        run.undone ? (
+          <p>Изменения отменены</p>
+        ) : (
           <button
             className="button secondary"
             disabled={busy}
             onClick={() =>
               void apply(() =>
-                api(`${root}/leads/${lead.id}`, {
+                api(`${root}/leads/${lead.id}/assistant/${run.id}/apply`, {
                   version: lead.version,
-                  ...Object.fromEntries(
-                    proposed.map((s) => [s.field, result[s.field]]),
-                  ),
+                  undo: true,
                 }),
               )
             }
           >
-            Применить
+            Отменить изменения
           </button>
-        </div>
+        )
+      ) : run.source_version !== lead.version ? (
+        <p className="small muted">
+          Карточка изменилась. Для применения нужен новый разбор.
+        </p>
+      ) : (
+        <form
+          className="auth-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            const title = String(form.get("title") || "").trim();
+            const when = String(form.get("due") || "");
+            if ((title || when) && (!title || !when)) {
+              return;
+            }
+            void apply(() =>
+              api(`${root}/leads/${lead.id}/assistant/${run.id}/apply`, {
+                version: lead.version,
+                fields: form.getAll("field"),
+                contacted: form.has("contacted"),
+                task: title
+                  ? { title, due_at: fromLocalInput(when) }
+                  : undefined,
+              }),
+            );
+          }}
+        >
+          {proposed.map((s) => (
+            <label className="confirmation-check" key={s.field}>
+              <input type="checkbox" name="field" value={s.field} />
+              {s.label}
+            </label>
+          ))}
+          {run.contacted && (
+            <label className="confirmation-check">
+              <input type="checkbox" name="contacted" />
+              Перевести на этап «Связались» по двусторонней переписке
+            </label>
+          )}
+          {lead.stage_kind === "open" &&
+            lead.contact_target !== "none" &&
+            result.next_step && <TaskProposal title={result.next_step} />}
+          {(proposed.length > 0 ||
+            run.contacted ||
+            (lead.stage_kind === "open" &&
+              lead.contact_target !== "none" &&
+              result.next_step)) && (
+            <button className="button secondary" disabled={busy}>
+              Применить выбранное
+            </button>
+          )}
+        </form>
       )}
       <small className="muted">
         Разбор ИИ ({run.kind_label.toLowerCase()}, {run.model}). Проверьте перед
@@ -133,12 +214,21 @@ export function LeadAssistant({
   const info = useResource<AssistantInfo>(`${root}/assistant`);
   const path = `${root}/leads/${lead.id}/assistant`;
   const runs = useResource<{ items: AssistantRun[] }>(path);
-  const request = useMutation(runs.reload);
+  const request = useMutation(() => {
+    runs.reload();
+    info.reload();
+  });
   const fileInput = useRef<HTMLInputElement>(null);
   const latest = runs.data?.items[0];
   const working = Boolean(latest && ACTIVE.includes(latest.status));
   // Пока модель думает, результат подтягивается сам.
-  useInterval(runs.reload, working ? 4000 : null);
+  useInterval(
+    () => {
+      runs.reload();
+      info.reload();
+    },
+    working ? 4000 : null,
+  );
   if (!info.data?.configured) return null;
   const settings = info.data;
   return (
@@ -146,7 +236,9 @@ export function LeadAssistant({
       <h3>
         <Sparkles size={16} aria-hidden /> ИИ-помощник
       </h3>
-      {!settings.can_analyze ? (
+      {!settings.can_analyze &&
+      !settings.can_analyze_calls &&
+      !settings.features.quality ? (
         <p className="small muted">
           {settings.enabled
             ? "Провайдер внешний — нужно согласие компании на отправку обезличенной истории."
@@ -162,15 +254,55 @@ export function LeadAssistant({
             ситуацию и предлагает следующий шаг. Телефоны, почта и имена
             скрываются перед отправкой в модель.
           </p>
+          <p className="small muted">
+            Доступно {settings.budget.balance} кр. · Мой расход за месяц{" "}
+            {settings.budget.used.employee} из {settings.budget.limits.employee}
+          </p>
+          {settings.external && settings.can_analyze_calls && (
+            <p className="small muted">
+              Аудио передаётся внешнему сервису целиком. Загружайте запись
+              только при наличии разрешения.
+            </p>
+          )}
           <ErrorAlert message={request.error || runs.error} />
           <div className="task-actions">
-            <button
-              className="button secondary"
-              disabled={request.busy || working}
-              onClick={() => void request.run(() => api(`${path}/analyze`, {}))}
-            >
-              Разобрать историю
-            </button>
+            {settings.can_analyze && (
+              <button
+                className="button secondary"
+                disabled={
+                  request.busy || working || !settings.budget.prices.analysis
+                }
+                onClick={() =>
+                  void request.run(() =>
+                    api(`${path}/analyze`, {
+                      credits: settings.budget.prices.analysis,
+                    }),
+                  )
+                }
+              >
+                Разобрать историю · до {settings.budget.prices.analysis ?? "—"}{" "}
+                кр.
+              </button>
+            )}
+            {settings.features.quality && (
+              <button
+                className="button secondary"
+                disabled={
+                  working || request.busy || !settings.budget.prices.quality
+                }
+                onClick={() =>
+                  void request.run(() =>
+                    api(path + "/analyze", {
+                      kind: "quality",
+                      credits: settings.budget.prices.quality,
+                    }),
+                  )
+                }
+              >
+                Контроль качества · до {settings.budget.prices.quality ?? "—"}{" "}
+                кр.
+              </button>
+            )}
             {settings.can_analyze_calls && (
               <>
                 <button
@@ -178,7 +310,10 @@ export function LeadAssistant({
                   disabled={request.busy || working}
                   onClick={() => fileInput.current?.click()}
                 >
-                  Разобрать запись звонка
+                  Разобрать запись звонка ·{" "}
+                  {settings.external
+                    ? "по длительности"
+                    : settings.budget.prices.call + " кр."}
                 </button>
                 <input
                   ref={fileInput}
@@ -191,7 +326,28 @@ export function LeadAssistant({
                     if (!file) return;
                     const form = new FormData();
                     form.append("audio", file);
-                    void request.run(() => upload(`${path}/call`, form));
+                    void request.run(async () => {
+                      if (settings.external) {
+                        form.append("quote", "1");
+                        const quote = await upload<{
+                          credits: number;
+                          seconds: number;
+                        }>(path + "/call", form);
+                        if (
+                          !confirm(
+                            "Длительность " +
+                              quote.seconds +
+                              " с. Резерв до " +
+                              quote.credits +
+                              " кр. Продолжить?",
+                          )
+                        )
+                          return;
+                        form.delete("quote");
+                        form.append("max_credits", String(quote.credits));
+                      }
+                      await upload(path + "/call", form);
+                    });
                   }}
                 />
               </>
@@ -209,7 +365,16 @@ export function LeadAssistant({
             {ERRORS[latest.error] || "Разбор не выполнен."}
           </p>
         ) : (
-          <Result run={latest} lead={lead} meta={meta} onApplied={onChanged} />
+          <Result
+            key={latest.id}
+            run={latest}
+            lead={lead}
+            meta={meta}
+            onApplied={() => {
+              runs.reload();
+              onChanged();
+            }}
+          />
         ))}
     </article>
   );

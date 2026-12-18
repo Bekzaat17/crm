@@ -94,12 +94,12 @@ class DomainEventTests(SalesFixtures):
             lead.id,
             {
                 "version": lead.version,
-                "stage": self.stage("Консультация"),
+                "stage": self.stage("Связались"),
                 "assignee_id": str(self.owner_member.id),
             },
         )
         stage = events(EventType.LEAD_STAGE_CHANGED).get()
-        self.assertEqual(stage.data["stage_id"], self.stage("Консультация"))
+        self.assertEqual(stage.data["stage_id"], self.stage("Связались"))
         self.assertEqual(stage.data["from_stage_id"], self.stage("Новое"))
         assigned = events(EventType.LEAD_ASSIGNED).get()
         self.assertEqual(
@@ -137,7 +137,7 @@ class DomainEventTests(SalesFixtures):
             self.owner,
             self.org.id,
             self.stage("Новое"),
-            {"move_to": self.stage("Мотивация")},
+            {"move_to": self.stage("Согласовали поступление")},
         )
         moved = events(EventType.LEAD_STAGE_CHANGED)
         self.assertEqual({e.subject_id for e in moved}, {first.id, second.id})

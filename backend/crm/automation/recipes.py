@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.db.models import Exists, Max, OuterRef
+from django.utils import timezone
 
 from crm.core.errors import ApiError
 from crm.events.types import EventType
@@ -55,11 +56,15 @@ class Recipe:
 
 
 def _open_leads(scenario):
-    return Lead.objects.filter(
-        organization_id=scenario.organization_id,
-        stage__kind=Kind.OPEN,
-        assignee__is_active=True,
-    ).select_related("assignee__user")
+    return (
+        Lead.objects.filter(
+            organization_id=scenario.organization_id,
+            stage__kind=Kind.OPEN,
+            assignee__is_active=True,
+        )
+        .exclude(deferred_until__gt=timezone.now())
+        .select_related("assignee__user")
+    )
 
 
 class NewLeadCall(Recipe):
@@ -73,7 +78,7 @@ class NewLeadCall(Recipe):
     events = frozenset({EventType.LEAD_CREATED})
 
     def on_event(self, scenario, event, lead):
-        if event.data.get("stage_kind") != Kind.OPEN:
+        if lead.contact_target == "none" or event.data.get("stage_kind") != Kind.OPEN:
             return None
         due_at = event.occurred_at + timedelta(minutes=scenario.params["delay"])
         task = CreateTask("call", scenario.params["title"], due_at)
@@ -107,6 +112,8 @@ class StageTask(Recipe):
         ):
             return None
         params = scenario.params
+        if params["kind"] == "call" and lead.contact_target == "none":
+            return None
         due_at = event.occurred_at + timedelta(minutes=params["delay"])
         task = CreateTask(params["kind"], params["title"], due_at)
         return Plan(lead, f"event:{event.id}", (task,))
@@ -172,7 +179,10 @@ class ForgottenLead(Recipe):
     def scan(self, scenario, now):
         limit = now - timedelta(minutes=scenario.params["delay"])
         planned = FollowUpTask.objects.filter(
-            lead=OuterRef("pk"), completed_at__isnull=True, due_at__gt=now
+            lead=OuterRef("pk"),
+            cancelled_at__isnull=True,
+            completed_at__isnull=True,
+            due_at__gt=now,
         )
         leads = (
             _open_leads(scenario)

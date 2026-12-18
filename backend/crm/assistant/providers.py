@@ -47,10 +47,7 @@ def _parse(text: str | None) -> dict:
 
 
 class AnthropicTextModel:
-    """Claude через Messages API: структурированный ответ по схеме и
-    серверная замена модели, если исходная откажется отвечать."""
-
-    FALLBACK_BETA = "server-side-fallback-2026-07-01"
+    """Структурированный ответ без автоматической смены модели."""
 
     def __init__(self, client: anthropic.Anthropic, model: str, effort="medium"):
         self.client = client
@@ -61,9 +58,7 @@ class AnthropicTextModel:
         try:
             response = self.client.beta.messages.create(
                 model=self.model,
-                max_tokens=16000,
-                betas=[self.FALLBACK_BETA],
-                fallbacks="default",
+                max_tokens=1800,
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
                 output_config={
@@ -77,6 +72,14 @@ class AnthropicTextModel:
             raise ProviderError(f"http_{exc.status_code}", exc.status_code >= 500)
         except anthropic.APIConnectionError:
             raise ProviderError("connection", True)
+        self.actual_model = getattr(response, "model", None)
+        self.request_id = getattr(response, "_request_id", None) or getattr(
+            response, "id", ""
+        )
+        usage = getattr(response, "usage", None)
+        if usage and not getattr(usage, "cache_creation_input_tokens", 0):
+            cached = getattr(usage, "cache_read_input_tokens", 0) or 0
+            self.usage = (usage.input_tokens + cached, cached, usage.output_tokens)
         if response.stop_reason == "refusal":
             raise ProviderError("refused", False)
         if response.stop_reason == "max_tokens":
@@ -102,17 +105,33 @@ class OpenAICompatibleTextModel:
         try:
             response = self.client.chat.completions.create(
                 model=self.model,
+                max_completion_tokens=1800,
                 messages=[
                     {"role": "system", "content": system},
                     {"role": "user", "content": prompt},
                 ],
-                response_format={
+                response_format={"type": "json_object"}
+                if schema is None
+                else {
                     "type": "json_schema",
                     "json_schema": {"name": "result", "schema": schema, "strict": True},
                 },
             )
         except (openai.APIStatusError, openai.APIConnectionError) as exc:
             raise _openai_error(exc)
+        self.actual_model = getattr(response, "model", None)
+        self.request_id = getattr(response, "_request_id", None) or getattr(
+            response, "id", ""
+        )
+        usage = getattr(response, "usage", None)
+        if usage:
+            cached = (
+                getattr(
+                    getattr(usage, "prompt_tokens_details", None), "cached_tokens", 0
+                )
+                or 0
+            )
+            self.usage = (usage.prompt_tokens, cached, usage.completion_tokens)
         choice = response.choices[0]
         if choice.finish_reason == "content_filter":
             raise ProviderError("refused", False)
@@ -136,6 +155,8 @@ class OpenAICompatibleTranscriber:
             )
         except (openai.APIStatusError, openai.APIConnectionError) as exc:
             raise _openai_error(exc)
+        self.received = True
+        self.request_id = getattr(result, "_request_id", "")
         text = (getattr(result, "text", "") or "").strip()
         if not text:
             raise ProviderError("empty_transcript", False)

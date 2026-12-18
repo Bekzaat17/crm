@@ -12,19 +12,28 @@ from django.db import transaction
 
 from crm.core.errors import ApiError
 from crm.core.phones import phone_digits
-from crm.core.validation import clean_text, identifier, optional
+from crm.core.validation import clean_text, identifier, optional, require_version
 from crm.organizations.context import get_membership
 from crm.organizations.models import Branch, Membership
 from crm.organizations.permissions import Perm, can
 from crm.sales.models import Client, LeadActivity, RelatedContact
-from crm.sales.selectors import find_client
+from crm.sales.selectors import find_client, find_lead
 from crm.sales.services import company_assignee, company_branch, open_lead
 
 from .distribution import next_assignee
 
 MIN_PHONE_DIGITS = 7
 UNKNOWN_PATIENT = "Пациент (уточнить имя)"
-PROFILE_FIELDS = ("source", "urgent", "addiction", "readiness")
+PROFILE_FIELDS = (
+    "source",
+    "urgent",
+    "addiction",
+    "readiness",
+    "language",
+    "preferred_channel",
+    "contact_target",
+    "contact_hours",
+)
 
 
 def clean_phone(value):
@@ -202,3 +211,58 @@ def take_inquiry(actor, company_id, data):
         note="Заявка принята по звонку",
         by_staff=True,
     )
+
+
+@transaction.atomic
+def repeat_inquiry(member, lead_id, data):
+    """Переносим выбранную переписку вместе с историей, оставляем прежний исход."""
+    org = member.organization_id
+    old = find_lead(member, lead_id, lock=True)
+    require_version(old, data, "Обращение изменилось. Обновите список.")
+    if old.stage.kind == "open" or not old.awaiting_reply_since:
+        raise ApiError("Повторное обращение уже обработано.", 409)
+    chat = (
+        old.conversations.select_for_update()
+        .filter(pk=identifier(data.get("chat_id")))
+        .first()
+    )
+    if not chat or not chat.messages.filter(direction="in").exists():
+        raise ApiError("Проверьте выбранный диалог.", 409)
+    if old.contact_target == "caller" and not old.caller_id:
+        raise ApiError("Уточните контактное лицо в предыдущем обращении.", 409)
+    profile = {
+        key: getattr(old, key)
+        for key in (
+            "language",
+            "contact_target",
+            "contact_hours",
+            "preferred_channel",
+            "addiction",
+        )
+    }
+    profile["caller_id"] = str(old.caller_id) if old.caller_id else ""
+    lead = open_lead(
+        member.user,
+        org,
+        old.client,
+        assignee=old.assignee if old.assignee.is_active else member,
+        branch=company_branch(org, str(old.branch_id)),
+        title="Повторное обращение",
+        profile=profile,
+        note=f"Повторное обращение из архива «{old.title}». Перенесён диалог {chat.get_source_display()}.",
+    )
+    lead.awaiting_reply_since = old.awaiting_reply_since
+    lead.source = old.source
+    lead.save(update_fields=["awaiting_reply_since", "source"])
+    chat.lead = lead
+    chat.save(update_fields=["lead", "updated_at"])
+    old.awaiting_reply_since = None
+    old.version += 1
+    old.save(update_fields=["awaiting_reply_since", "version", "updated_at"])
+    LeadActivity.objects.create(
+        lead=old,
+        actor=member.user,
+        kind="changed",
+        text=f"Диалог {chat.get_source_display()} с историей перенесён в повторное обращение {lead.pk}.",
+    )
+    return lead

@@ -1,13 +1,18 @@
 "use client";
+import { useInterval } from "@/lib/use-interval";
 import { useState } from "react";
 import Link from "next/link";
 import { Plus, Search, Settings2 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { LeadRecord, PipelineMeta, Stage } from "@/lib/types";
-import { usePagedList } from "@/lib/use-paged-list";
+import { useRouter, useSearchParams } from "next/navigation";
+import { PageControls, usePageNumber } from "@/components/ui/page-controls";
+import { Segmented } from "@/components/ui/segmented";
+import { formatDateTime } from "@/lib/format";
+import type { Page } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
-import { useUrlQuery } from "@/lib/use-url-query";
-import { ErrorAlert, LoadingState, LoadMore } from "@/components/ui/feedback";
+import { updateFilters, useUrlQuery } from "@/lib/use-url-query";
+import { ErrorAlert, LoadingState, Notice } from "@/components/ui/feedback";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useCompany } from "@/components/workspace/company-context";
 import { useSection } from "@/components/workspace/shell";
@@ -18,47 +23,70 @@ import { RefusalDialog } from "./refusal-dialog";
 type PendingMove = { lead: LeadRecord; stage: Stage };
 
 export function LeadsBoard() {
+  const router = useRouter();
   const { root, base } = useCompany();
   const { item, eyebrow } = useSection();
   const meta = useResource<PipelineMeta>(`${root}/pipeline`);
   const search = useUrlQuery("q");
-  const stageFilter = useUrlQuery("stage");
-  const list = usePagedList<LeadRecord>(`${root}/leads`, {
+  const params = useSearchParams();
+  const page = usePageNumber();
+  const scope =
+    ["archive", "waiting", "deferred"].find(
+      (key) => key === params.get("scope"),
+    ) || "open";
+  const archive = scope === "archive";
+  const branch = scope === "waiting" ? params.get("branch") || "" : "";
+
+  const unplanned = scope === "open" && params.get("unplanned") === "1";
+  const mine = params.get("mine") === "1";
+  const stages = (meta.data?.stages || []).filter(
+    (stage) => (stage.kind !== "open") === archive,
+  );
+  const stage = stages.find((stage) => stage.id === params.get("stage"));
+  const board = scope === "open" && !stage;
+  const query = new URLSearchParams({
     q: search.value,
-    stage: stageFilter.value,
+    scope,
+    branch,
+    stage: stage?.id || "",
+    mine: mine ? "1" : "",
+    unplanned: unplanned ? "1" : "",
+    board: board ? "1" : "",
+    page: String(page),
   });
+  const list = useResource<Page<LeadRecord>>(
+    meta.data ? `${root}/leads?${query}` : null,
+  );
+  const [notice, setNotice] = useState("");
   const [creating, setCreating] = useState(false);
   const [refusal, setRefusal] = useState<PendingMove | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [moveError, setMoveError] = useState("");
-  const stages = (meta.data?.stages || []).filter(
-    (s) => !stageFilter.value || s.id === stageFilter.value,
+  useInterval(
+    list.reload,
+    moving || refusal || creating || page > 1 || archive ? null : 60000,
   );
-
   async function move(lead: LeadRecord, stage: Stage, reason?: string) {
     setMoveError("");
     setMoving(lead.id);
-    // Оптимистично переносим одну карточку; откатываем тоже только её, чтобы
-    // не потерять страницы, догруженные во время запроса.
-    const place = (stageId: string) =>
-      list.setItems((items) =>
-        items.map((l) => (l.id === lead.id ? { ...l, stage: stageId } : l)),
-      );
-    place(stage.id);
-    list.adjustCounts({ [lead.stage]: -1, [stage.id]: 1 });
     try {
-      const saved = await api<LeadRecord>(`${root}/leads/${lead.id}`, {
+      await api<LeadRecord>(`${root}/leads/${lead.id}`, {
         stage: stage.id,
         version: lead.version,
         ...(reason ? { refusal_reason: reason } : {}),
       });
-      list.setItems((items) =>
-        items.map((l) => (l.id === saved.id ? saved : l)),
+      if (stage.kind === "admitted") {
+        router.push(`${base}/leads/${lead.id}#admission`);
+        return;
+      }
+      setNotice(
+        stage.kind === "open"
+          ? `Этап изменён на «${stage.name}».`
+          : `«${stage.name}» · Обращение перенесено в архив.`,
       );
+      list.reload();
     } catch (cause) {
-      place(lead.stage);
-      list.adjustCounts({ [lead.stage]: 1, [stage.id]: -1 });
       setMoveError(errorMessage(cause));
     } finally {
       setMoving(null);
@@ -67,7 +95,7 @@ export function LeadsBoard() {
 
   function drop(stage: Stage, leadId: string) {
     setDropTarget(null);
-    const lead = list.items.find((l) => l.id === leadId);
+    const lead = list.data?.items.find((l) => l.id === leadId);
     if (!lead || lead.stage === stage.id || moving) return;
     if (stage.kind === "refused") setRefusal({ lead, stage });
     else void move(lead, stage);
@@ -78,7 +106,13 @@ export function LeadsBoard() {
       <PageHeading
         eyebrow={eyebrow}
         title={item?.label || "Воронка"}
-        description={item?.description}
+        description={
+          archive
+            ? "Поступления и отказы. Чтобы вернуть обращение в работу, откройте его и измените этап."
+            : unplanned
+              ? "Открытые обращения без запланированного контакта и без открытых задач."
+              : undefined
+        }
         actions={
           <>
             {meta.data?.can_manage_pipeline && (
@@ -101,6 +135,52 @@ export function LeadsBoard() {
       />
       <section className="sales-workspace">
         <div className="sales-toolbar">
+          <Segmented
+            label="Раздел воронки"
+            value={scope}
+            options={[
+              { value: "open", label: "В работе" },
+              { value: "waiting", label: "Ожидание места" },
+              { value: "deferred", label: "Отложенные" },
+              { value: "archive", label: "Архив" },
+            ]}
+            onChange={(value) => {
+              setNotice("");
+              updateFilters({
+                scope: value === "open" ? "" : value,
+                branch: "",
+                stage: "",
+                unplanned: "",
+              });
+            }}
+          />
+          {scope === "open" && (
+            <label
+              className="mine-filter"
+              title="Нет даты следующего контакта и открытых задач"
+            >
+              <input
+                type="checkbox"
+                checked={unplanned}
+                onChange={(e) =>
+                  updateFilters({ unplanned: e.target.checked ? "1" : "" })
+                }
+              />
+              Без следующего шага
+            </label>
+          )}
+          {meta.data?.can_assign && (
+            <label className="mine-filter">
+              <input
+                type="checkbox"
+                checked={mine}
+                onChange={(e) =>
+                  updateFilters({ mine: e.target.checked ? "1" : "" })
+                }
+              />
+              Только мои
+            </label>
+          )}
           <form className="sales-search" onSubmit={(e) => e.preventDefault()}>
             <Search size={17} />
             <label className="sr-only" htmlFor="lead-search">
@@ -108,24 +188,38 @@ export function LeadsBoard() {
             </label>
             <input
               id="lead-search"
-              placeholder="Название, клиент или телефон"
+              placeholder="Имя, телефон или название"
               value={search.draft}
               onChange={(e) => search.setDraft(e.target.value)}
             />
           </form>
           <select
             aria-label="Фильтр по этапу"
-            value={stageFilter.value}
-            onChange={(e) => stageFilter.set(e.target.value)}
+            value={stage?.id || ""}
+            onChange={(e) => updateFilters({ stage: e.target.value })}
           >
             <option value="">Все этапы</option>
-            {meta.data?.stages.map((s) => (
+            {stages.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
           </select>
-          <span className="muted small">Всего: {list.total}</span>
+          {scope === "waiting" && (
+            <select
+              aria-label="Где ждут место"
+              value={branch}
+              onChange={(e) => updateFilters({ branch: e.target.value })}
+            >
+              <option value="">Все филиалы</option>
+              {meta.data?.branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <span className="muted small">Всего: {list.data?.total ?? "…"}</span>
         </div>
         <ErrorAlert
           message={meta.error || list.error}
@@ -134,13 +228,51 @@ export function LeadsBoard() {
             if (list.error) list.reload();
           }}
         />
-        <ErrorAlert message={moveError} />
-        {(list.loading && list.page === 1) || !meta.data ? (
+        <ErrorAlert message={moveError} onRetry={list.reload} />
+        <Notice message={notice} onClose={() => setNotice("")} />
+        {list.error || meta.error ? null : !list.data || !meta.data ? (
           <LoadingState />
+        ) : !board ? (
+          <>
+            <div className="card lead-results">
+              {!list.data.items.length && (
+                <p className="muted">
+                  Обращений нет. Проверьте поиск и выбранные фильтры.
+                </p>
+              )}
+              {list.data.items.map((lead) => (
+                <Link
+                  key={lead.id}
+                  className="client-lead"
+                  href={`${base}/leads/${lead.id}`}
+                >
+                  <strong>
+                    {lead.client_name} · {lead.title}
+                  </strong>
+                  <span>
+                    {lead.stage_label} · {lead.assignee_name} ·{" "}
+                    {scope === "deferred"
+                      ? `Вернуть ${formatDateTime(lead.deferred_until)}`
+                      : scope === "waiting"
+                        ? `${lead.waiting_branch_name} · ${lead.next_contact_at ? "Связаться " + formatDateTime(lead.next_contact_at) : "Контакт не назначен"}`
+                        : "Обновлено " + formatDateTime(lead.updated_at)}
+                  </span>
+                </Link>
+              ))}
+            </div>
+            <PageControls
+              page={page}
+              more={list.data.has_more}
+              total={list.data.total}
+            />
+          </>
         ) : (
           <div className="pipeline-board">
             {stages.map((stage) => {
-              const leads = list.items.filter((l) => l.stage === stage.id);
+              const count = list.data?.counts?.[stage.id] || 0;
+              const leads = list.data!.items.filter(
+                (l) => l.stage === stage.id,
+              );
               return (
                 <section
                   key={stage.id}
@@ -162,7 +294,17 @@ export function LeadsBoard() {
                 >
                   <header>
                     <strong>{stage.name}</strong>
-                    <span>{list.counts[stage.id] || 0}</span>
+                    {count > leads.length ? (
+                      <button
+                        className="text-button"
+                        aria-label={`Показать все обращения на этапе ${stage.name}: ${count}`}
+                        onClick={() => updateFilters({ stage: stage.id })}
+                      >
+                        {count} →
+                      </button>
+                    ) : (
+                      <span>{count}</span>
+                    )}
                   </header>
                   <div>
                     {leads.map((lead) => (
@@ -171,12 +313,21 @@ export function LeadsBoard() {
                         lead={lead}
                         href={`${base}/leads/${lead.id}`}
                         pending={moving === lead.id}
+                        stages={meta.data!.stages}
+                        disabled={!!moving}
+                        onMove={(target) => drop(target, lead.id)}
                       />
                     ))}
+                    {count > leads.length && (
+                      <button
+                        className="button secondary full"
+                        onClick={() => updateFilters({ stage: stage.id })}
+                      >
+                        Показать все ({count})
+                      </button>
+                    )}
                     {!leads.length && (
-                      <p className="lane-empty">
-                        Перетащите сюда карточку обращения
-                      </p>
+                      <p className="lane-empty">Нет обращений</p>
                     )}
                   </div>
                 </section>
@@ -184,11 +335,6 @@ export function LeadsBoard() {
             })}
           </div>
         )}
-        <LoadMore
-          visible={list.hasMore}
-          loading={list.loading}
-          onClick={list.loadMore}
-        />
       </section>
       {creating && meta.data && (
         <NewLeadDialog meta={meta.data} onClose={() => setCreating(false)} />

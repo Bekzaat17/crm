@@ -1,4 +1,6 @@
 "use client";
+import { useSearchParams } from "next/navigation";
+import { updateFilters } from "@/lib/use-url-query";
 import { useState } from "react";
 import type { PipelineMeta } from "@/lib/types";
 import { useResource } from "@/lib/use-resource";
@@ -14,6 +16,8 @@ const FILTERS = [
   ["open", "Открытые"],
   ["overdue", "Просроченные"],
   ["today", "До конца дня"],
+  ["contacts", "Связаться сегодня"],
+  ["cancelled", "Отменённые"],
   ["completed", "Выполненные"],
   ["all", "Все задачи"],
 ];
@@ -29,14 +33,13 @@ export function TasksPage() {
   const { root, base } = useCompany();
   const { item, eyebrow } = useSection();
   const [view, setView] = useState<View>("list");
-  const [status, setStatus] = useState("open");
+  const params = useSearchParams();
+  const status =
+    FILTERS.find(([id]) => id === params.get("status"))?.[0] || "open";
+  const mine = params.get("mine") === "1";
   const [kind, setKind] = useState("");
   const meta = useResource<PipelineMeta>(`${root}/pipeline`);
-  const switchView = (next: View) => {
-    setView(next);
-    // Неделя чаще всего нужна для выездов за пациентом.
-    if (next === "week" && !kind) setKind("visit");
-  };
+
   return (
     <>
       <PageHeading
@@ -49,13 +52,13 @@ export function TasksPage() {
           label="Вид списка"
           options={VIEWS}
           value={view}
-          onChange={switchView}
+          onChange={setView}
         />
         {view === "list" && (
           <select
             aria-label="Фильтр задач"
             value={status}
-            onChange={(e) => setStatus(e.target.value)}
+            onChange={(e) => updateFilters({ status: e.target.value })}
           >
             {FILTERS.map(([value, label]) => (
               <option key={value} value={value}>
@@ -64,24 +67,39 @@ export function TasksPage() {
             ))}
           </select>
         )}
-        <select
-          aria-label="Вид задачи"
-          value={kind}
-          onChange={(e) => setKind(e.target.value)}
-        >
-          <option value="">Все виды</option>
-          {meta.data?.task_kinds.map((k) => (
-            <option key={k.value} value={k.value}>
-              {k.label}
-            </option>
-          ))}
-        </select>
+        {meta.data?.can_assign && (
+          <label className="mine-filter">
+            <input
+              type="checkbox"
+              checked={mine}
+              onChange={(e) =>
+                updateFilters({ mine: e.target.checked ? "1" : "" })
+              }
+            />
+            Только мои
+          </label>
+        )}
+        {(view === "week" || status !== "contacts") && (
+          <select
+            aria-label="Вид задачи"
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+          >
+            <option value="">Все виды</option>
+            {meta.data?.task_kinds.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       <ErrorAlert message={meta.error} onRetry={meta.reload} />
       {view === "list" ? (
         // Новый фильтр — новый список: сбрасывает страницы и черновики.
         <TaskList
-          key={`${status}-${kind}`}
+          key={`${status}-${kind}-${mine}`}
+          mine={mine}
           root={root}
           base={base}
           status={status}
@@ -94,7 +112,7 @@ export function TasksPage() {
             Неделя по дням с адресом и составом выезда. Нажмите на задачу, чтобы
             открыть обращение.
           </p>
-          <TaskCalendar root={root} base={base} kind={kind} />
+          <TaskCalendar mine={mine} root={root} base={base} kind={kind} />
         </>
       )}
     </>

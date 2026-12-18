@@ -62,6 +62,7 @@ class ProviderKit(ABC):
         client = openai.OpenAI(
             base_url=self.config.transcribe_url or None,
             api_key=self.config.transcribe_api_key or "not-needed",
+            max_retries=0,
             timeout=self.config.timeout,
         )
         return OpenAICompatibleTranscriber(client, self.config.transcribe_model)
@@ -73,7 +74,9 @@ class AnthropicKit(ProviderKit):
 
     def text_model(self):
         client = anthropic.Anthropic(
-            api_key=self.config.api_key or None, timeout=self.config.timeout
+            api_key=self.config.api_key or None,
+            max_retries=0,
+            timeout=self.config.timeout,
         )
         return AnthropicTextModel(client, self.config.model or self.DEFAULT_MODEL)
 
@@ -86,6 +89,7 @@ class OpenAIKit(ProviderKit):
         return openai.OpenAI(
             base_url=self.config.base_url or self.default_base_url or None,
             api_key=self.config.api_key or "not-needed",
+            max_retries=0,
             timeout=self.config.timeout,
         )
 
@@ -101,8 +105,17 @@ class OpenAIKit(ProviderKit):
 
 
 class OllamaKit(OpenAIKit):
-    name, label, external = "ollama", "Ollama (сервер организации)", False
+    name, label = "ollama", "Ollama (сервер организации)"
     default_base_url = "http://127.0.0.1:11434/v1"
+
+    @property
+    def external(self):
+        from urllib.parse import urlsplit
+
+        return any(
+            url and urlsplit(url).hostname not in ("127.0.0.1", "localhost", "::1")
+            for url in (self.config.base_url, self.config.transcribe_url)
+        )
 
     def transcriber(self):
         # Распознавание тоже внутри контура: без своего сервера Whisper звонки

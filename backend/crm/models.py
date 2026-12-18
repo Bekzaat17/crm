@@ -2,9 +2,15 @@
 
 from crm.accounts.models import User, UserManager
 from crm.aftercare.models import AftercareCase, AftercareCheckin
-from crm.assistant.models import AssistantRun, AssistantSettings
+from crm.assistant.models import (
+    AIControl,
+    AssistantRun,
+    AssistantSettings,
+    CreditEntry,
+    UsageAttempt,
+)
 from crm.automation.models import Scenario, ScenarioRun
-from crm.channels.models import ChannelAccount, ChannelDelivery
+from crm.channels.models import ChannelAccount, ChannelDelivery, ChatAlias
 from crm.conversations.models import (
     Conversation,
     ExtensionToken,
@@ -46,13 +52,17 @@ from crm.sales.models import (
     PipelineStage,
     RelatedContact,
 )
-from crm.work.models import FollowUpTask
+from crm.work.models import FollowUpTask, ShiftTransfer
 
 __all__ = [
     "AftercareCase",
     "AftercareCheckin",
+    "AIControl",
+    "UsageAttempt",
+    "CreditEntry",
     "AssistantRun",
     "AssistantSettings",
+    "ChatAlias",
     "ChannelAccount",
     "ChannelDelivery",
     "Conversation",
@@ -77,6 +87,7 @@ __all__ = [
     "DistributionRule",
     "DistributionTurn",
     "FollowUpTask",
+    "ShiftTransfer",
     "Invitation",
     "Lead",
     "LeadActivity",

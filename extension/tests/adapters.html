@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Синтетические диалоги для проверки адаптеров</title>
+<main style="width: 400px"></main>
+<pre id="report"></pre>
+<script type="module">
+  import { readerFor } from "../dist/adapters/index.js";
+  const box = document.querySelector("main"),
+    out = document.querySelector("#report");
+  function check(label, url, markup, expected) {
+    box.innerHTML = markup;
+    const location = new URL(url);
+    const context = {
+      location,
+      title: "Тест",
+      querySelector: (s) => box.querySelector(s),
+      querySelectorAll: (s) => box.querySelectorAll(s),
+    };
+    let actual;
+    try {
+      actual = readerFor(location)
+        .read(context)
+        .messages.map((m) => m.text + "/" + m.direction)
+        .join(",");
+    } catch (e) {
+      if (e.name !== "Error" || e.constructor.name !== "ReadError") throw e;
+      actual = "stop";
+    }
+    if (actual !== expected) throw Error(label + " " + actual);
+    out.textContent += label + " OK\n";
+  }
+  const wa = "https://web.whatsapp.com/",
+    ig = "https://www.instagram.com/direct/t/25/",
+    tg = "https://web.telegram.org/k/#42";
+  const row =
+    '<div data-id="false_42@c.us_1"><span class="selectable-text">Тест</span></div>';
+  check("WhatsApp", wa, '<div id="main">' + row + "</div>", "Тест/in");
+  check(
+    "Смешанный чат",
+    wa,
+    '<div id="main">' + row + row.replace("42", "43") + "</div>",
+    "stop",
+  );
+  check(
+    "Изменённая разметка",
+    wa,
+    '<div id="main">' + row.replace("selectable-text", "other") + "</div>",
+    "stop",
+  );
+  const grid =
+    '<div role="grid"><div role="row"><div dir="auto" style="width:75px">Тест</div></div></div>';
+  check("Instagram", ig, grid, "Тест/in");
+  check(
+    "Instagram справа",
+    ig,
+    grid.replace("75px", "75px;margin-left:auto"),
+    "Тест/out",
+  );
+  check("Два списка", ig, grid + grid, "stop");
+  check("Неясное направление", ig, grid.replace("75px", "100%"), "stop");
+  const chat =
+    '<div class="chat active"><div data-peer-id="42" class="bubbles-inner"><div class="bubble is-out" data-mid="15"><div class="message">Тест</div></div></div></div>';
+  check("Telegram K", tg, chat, "Тест/out");
+  check(
+    "Telegram A",
+    tg.replace("/k/", "/a/"),
+    '<div id="MiddleColumn"><div class="MessageList"><div class="Message" data-message-id="4"><div class="text-content">Тест</div></div></div></div>',
+    "Тест/in",
+  );
+  check("Чат переключается", tg, chat + chat, "stop");
+  check("Адрес изменился", tg, chat.replace("42", "43"), "stop");
+  out.dataset.done = "yes";
+</script>

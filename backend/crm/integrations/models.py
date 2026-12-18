@@ -14,6 +14,7 @@ class RehubCenter(models.Model):
     name = models.CharField(max_length=160)
     domain = models.CharField(max_length=253)
     encrypted_key = models.TextField(blank=True)
+    dependency_catalog = models.JSONField(null=True, blank=True)
     verified_at = models.DateTimeField(null=True)
     is_active = models.BooleanField(default=True)
     version = models.PositiveIntegerField(default=1)
@@ -29,6 +30,8 @@ class RehubCenter(models.Model):
 
 class AdmissionTransfer(models.Model):
     class Status(models.TextChoices):
+        CANCELLED = "cancelled", "Отменено"
+        REPLACED = "replaced", "Заменено новой передачей"
         PENDING = "pending", "В очереди"
         SENDING = "sending", "Отправляется"
         RETRY = "retry", "Ожидает повтора"
@@ -55,10 +58,30 @@ class AdmissionTransfer(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     delivered_at = models.DateTimeField(null=True)
 
+    @property
+    def can_replace(self):
+        if self.status != "cancelled" and not (
+            self.status == "conflict" and self.last_error == "catalog_changed"
+        ):
+            return False
+        # Незавершённая попытка или потерянный ответ могут означать доставку.
+        return all(
+            a.outcome
+            in (
+                "catalog_changed",
+                "connection_inactive",
+                "remote_access_denied",
+                "stage_changed",
+            )
+            for a in self.attempts.all()
+        )
+
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["lead", "center"], name="crm_unique_admission_transfer"
+                fields=["lead", "center"],
+                condition=~models.Q(status="replaced"),
+                name="crm_unique_admission_transfer",
             )
         ]
         indexes = [models.Index(fields=["status", "next_attempt_at"])]

@@ -1,4 +1,4 @@
-from django.db.models import Count, Q
+from django.db.models import Count
 from django.http import JsonResponse
 
 from crm.core.http import endpoint
@@ -7,15 +7,16 @@ from crm.organizations.context import get_membership
 from crm.organizations.models import Branch, Membership
 from crm.organizations.permissions import Perm, can
 from crm.work.kinds import POLICIES
-from crm.work.serializers import kind_data
+from crm.work.serializers import TASK_RELATED, kind_data, task_data
 
 from . import calls, pipeline, services, sources
 from .models import Addiction, Readiness
 from .selectors import (
     clients_for,
-    digits_filter,
+    filtered_leads,
     find_client,
     find_lead,
+    first_per_group,
     global_search,
     leads_for,
     search_clients,
@@ -80,6 +81,11 @@ def clients(request, organization_id):
         )
     q = request.GET.get("q", "")
     qs = search_clients(m, q) if q.strip() else clients_for(m)
+    qs = (
+        qs.filter(hidden_by=m)
+        if request.GET.get("hidden") == "1"
+        else qs.exclude(hidden_by=m)
+    )
     rows, total, more = page(
         qs.order_by("-created_at", "id"), request.GET.get("page", "1")
     )
@@ -99,13 +105,16 @@ def client_detail(request, organization_id, client_id):
         else find_client(m, client_id)
     )
     result = client_data(client, True)
-    result["leads"] = [
-        lead_data(x)
-        for x in leads_for(m)
+    result["hidden"] = client.hidden_by.filter(pk=m.pk).exists()
+    rows, result["leads_total"], result["leads_more"] = page(
+        leads_for(m)
         .filter(client=client)
         .select_related(*LEAD_RELATED)
-        .order_by("-created_at")
-    ]
+        .order_by("-created_at", "id"),
+        request.GET.get("page", "1"),
+        20,
+    )
+    result["leads"] = [lead_data(x) for x in rows]
     return JsonResponse(result)
 
 
@@ -127,25 +136,27 @@ def leads(request, organization_id):
             ),
             status=201,
         )
-    qs = leads_for(m)
-    q = request.GET.get("q", "").strip()[:160]
-    if q:
-        qs = qs.filter(
-            Q(title__icontains=q)
-            | Q(client__name__icontains=q)
-            | Q(client__phone__icontains=q)
-            | digits_filter("client__phone_digits", q)
-        )
+    qs = filtered_leads(m, request.GET)
     stage = request.GET.get("stage", "")
     if stage:
         qs = qs.filter(stage=pipeline.find_stage(organization_id, stage, active=False))
     counts = {
         str(x["stage"]): x["n"] for x in qs.values("stage").annotate(n=Count("id"))
     }
-    rows, total, more = page(
-        qs.select_related(*LEAD_RELATED).order_by("-updated_at", "id"),
-        request.GET.get("page", "1"),
-    )
+    qs = qs.select_related(*LEAD_RELATED)
+    if request.GET.get("board") == "1":
+        order = ("-urgent", "-updated_at", "id")
+        rows = first_per_group(qs, "stage_id", 8, *order).order_by(*order)
+        total, more = sum(counts.values()), False
+    else:
+        order = ("-updated_at", "id")
+        if request.GET.get("scope") == "open":
+            order = ("-urgent", *order)
+        if request.GET.get("scope") == "deferred":
+            order = ("deferred_until", "id")
+        if request.GET.get("scope") == "waiting":
+            order = ("-urgent", "created_at", "id")
+        rows, total, more = page(qs.order_by(*order), request.GET.get("page", "1"))
     return JsonResponse(
         {
             "items": [lead_data(x) for x in rows],
@@ -165,11 +176,23 @@ def lead_detail(request, organization_id, lead_id):
         else find_lead(m, lead_id)
     )
     result = lead_data(lead)
+    active_tasks = (
+        lead.follow_up_tasks.filter(completed_at=None, cancelled_at=None)
+        .select_related(*TASK_RELATED)
+        .order_by("due_at", "pk")
+    )
+    result["tasks"] = [task_data(t) for t in active_tasks[:5]]
+    result["task_count"] = active_tasks.count()
     # Варианты «Кто обращается»: контактные лица карточки этого клиента.
     result["client_contacts"] = [
         dict(id=str(c.id), name=c.name, relationship=c.relationship)
         for c in lead.client.contacts.order_by("name")
     ]
+    rows, result["activities_total"], result["activities_more"] = page(
+        lead.activities.select_related("actor").order_by("-created_at", "id"),
+        request.GET.get("page", "1"),
+        20,
+    )
     result["activities"] = [
         dict(
             id=str(a.id),
@@ -178,9 +201,7 @@ def lead_detail(request, organization_id, lead_id):
             actor=a.actor.name if a.actor_id else "Сценарий",
             created_at=a.created_at.isoformat(),
         )
-        for a in lead.activities.select_related("actor").order_by("-created_at", "id")[
-            :100
-        ]
+        for a in rows
     ]
     return JsonResponse(result)
 

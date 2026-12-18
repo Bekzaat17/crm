@@ -21,6 +21,26 @@ function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const current = activeNav(pathname, base);
+  const available = NAVIGATION.filter((item) => !item.perm || can(item.perm));
+  const main = available.filter((item) =>
+    ["", "/inbox", "/leads"].includes(item.path),
+  );
+  const more = available.filter((item) => !main.includes(item));
+  const compact = !can("view_all_leads");
+  const renderItem = (item: (typeof NAVIGATION)[number]) => (
+    <Link
+      key={item.path}
+      href={base + item.path}
+      className={`nav-item ${current === item ? "active" : ""}`}
+      aria-current={current === item ? "page" : undefined}
+    >
+      <item.icon size={19} />
+      {item.label}
+      {item.path === "/team" && (
+        <span className="nav-count">{organization.member_count}</span>
+      )}
+    </Link>
+  );
   const name = session.user?.name || "";
   async function signOut() {
     await api("auth/logout", {}).catch(() => undefined);
@@ -53,21 +73,56 @@ function Sidebar() {
         <ChevronDown size={15} />
       </div>
       <span className="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</span>
+      <div className="mobile-menu">
+        <select
+          aria-label="Раздел CRM"
+          value={current?.path || ""}
+          onChange={(event) => router.push(base + event.target.value)}
+        >
+          {main.map((item) => (
+            <option key={item.path} value={item.path}>
+              {item.label}
+            </option>
+          ))}
+          <optgroup label="Ещё разделы">
+            {more.map((item) => (
+              <option key={item.path} value={item.path}>
+                {item.label}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        {session.user?.is_platform_admin && (
+          <Link
+            className="icon-button"
+            aria-label="Компании платформы"
+            href="/platform"
+          >
+            <Globe2 size={18} />
+          </Link>
+        )}
+        <button
+          className="icon-button"
+          aria-label="Выйти из аккаунта"
+          onClick={signOut}
+        >
+          <LogOut size={18} />
+        </button>
+      </div>
       <nav aria-label="Основная навигация">
-        {NAVIGATION.filter((item) => !item.perm || can(item.perm)).map(
-          (item) => (
-            <Link
-              key={item.path}
-              href={`${base}${item.path}`}
-              className={`nav-item ${current === item ? "active" : ""}`}
-              aria-current={current === item ? "page" : undefined}
+        {compact ? (
+          <>
+            {main.map(renderItem)}
+            <details
+              className="more-sections"
+              open={!!current && more.includes(current)}
             >
-              <item.icon size={19} /> {item.label}
-              {item.path === "/team" && (
-                <span className="nav-count">{organization.member_count}</span>
-              )}
-            </Link>
-          ),
+              <summary>Ещё разделы</summary>
+              {more.map(renderItem)}
+            </details>
+          </>
+        ) : (
+          available.map(renderItem)
         )}
         {session.user?.is_platform_admin && (
           <Link href="/platform" className="nav-item">

@@ -237,6 +237,23 @@ class TelegramChannelTests(ChannelFixtures):
         self.assertEqual(disabled.status_code, 404)
         self.assertFalse(Conversation.objects.filter(account=account).exists())
 
+    def test_restriction_applies_to_queued_and_new_replies(self):
+        account, secret = self.telegram()
+        self.hook(
+            account,
+            telegram_update(1),
+            {"HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN": secret},
+        )
+        conversation = Conversation.objects.get(account=account)
+        path = self.url(f"conversations/{conversation.pk}/reply")
+        self.assertEqual(self.post(path, {"text": "Тест"}).status_code, 201)
+        Lead.objects.filter(pk=conversation.lead_id).update(contact_target="none")
+        self.assertEqual(self.post(path, {"text": "Тест"}).status_code, 409)
+        bot = FakeBot()
+        worker.deliver_all(bot)
+        self.assertEqual(bot.sent, [])
+        self.assertEqual(ChannelDelivery.objects.get().status, "failed")
+
     def test_reply_goes_through_queue_and_answers_client(self):
         account, secret = self.telegram()
         self.hook(

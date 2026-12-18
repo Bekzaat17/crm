@@ -20,7 +20,7 @@ from crm.sales.selectors import find_lead
 
 from . import events
 from .models import Conversation, ImportBatch, Message, Source
-from .validation import clean_external_id, clean_source
+from .validation import clean_external_id, clean_source, require_extension_source
 
 MAX_MESSAGES = 500
 MAX_TEXT = 10000
@@ -53,6 +53,7 @@ def clean_messages(raw):
         raise ApiError(f"За один раз можно передать до {MAX_MESSAGES} сообщений.")
     seen = Counter()
     messages = []
+    ids = set()
     for item in raw:
         if not isinstance(item, dict):
             raise ApiError("Некорректное сообщение.")
@@ -69,6 +70,9 @@ def clean_messages(raw):
         )
         if message["external_id"]:
             key = f"id:{message['external_id']}"
+            if key in ids:
+                continue
+            ids.add(key)
         else:
             base = "|".join(
                 [
@@ -79,7 +83,10 @@ def clean_messages(raw):
                 ]
             )
             seen[base] += 1
-            key = f"fp:{base}|{seen[base]}"
+            occurrence = item.get("occurrence", seen[base])
+            if type(occurrence) is not int or not 1 <= occurrence <= 1000000:
+                raise ApiError("Некорректный номер сообщения.")
+            key = f"fp:{base}|{occurrence}"
         message["fingerprint"] = digest(key)
         messages.append(message)
     return messages
@@ -105,7 +112,14 @@ def _update_reply_state(lead, conversation, fresh, actor):
         events.message_received(lead, conversation, actor)
     else:
         lead.replied(at)
-    lead.save(update_fields=["awaiting_reply_since", "first_response_at", "updated_at"])
+    lead.save(
+        update_fields=[
+            "awaiting_reply_since",
+            "first_response_at",
+            "deferred_until",
+            "updated_at",
+        ]
+    )
 
 
 @transaction.atomic
@@ -118,16 +132,22 @@ def import_fragment(context, data):
         .first()
     )
     conversation_data = data.get("conversation") or {}
+    if not isinstance(conversation_data, dict):
+        raise ApiError("Проверьте данные чата.")
     external_id = clean_external_id(conversation_data.get("external_id"))
+    source = clean_source(data.get("source"))
+    lead = find_lead(member, identifier(data.get("lead_id")), lock=True)
     if existing:
-        if existing.conversation.external_id != external_id:
+        if (
+            existing.conversation.external_id != external_id
+            or existing.conversation.source != source
+            or existing.conversation.lead_id != lead.id
+        ):
             raise ApiError(
                 "Этот ключ повтора уже использован для другого диалога.", 409
             )
         return batch_result(existing), False
-    source = clean_source(data.get("source"))
-    # Обращение ищется в области доступа сотрудника, которому выдан ключ.
-    lead = find_lead(member, identifier(data.get("lead_id")), lock=True)
+    require_extension_source(member, source)
     messages = clean_messages(data.get("messages"))
     conversation, _ = Conversation.objects.select_for_update().get_or_create(
         organization_id=member.organization_id,
@@ -140,6 +160,8 @@ def import_fragment(context, data):
             created_by=member.user,
         ),
     )
+    if not conversation.tracking:
+        raise ApiError("Синхронизация чата выключена.", 409)
     if conversation.lead_id != lead.id:
         raise ApiError("Этот диалог уже привязан к другому обращению.", 409)
     batch = ImportBatch.objects.create(
@@ -171,7 +193,16 @@ def import_fragment(context, data):
     conversation.save(update_fields=["updated_at"])
     if not fresh:
         return batch_result(batch), True  # без новых сообщений история не засоряется
-    _update_reply_state(lead, conversation, fresh, member.user)
+    # При прокрутке вверх приходят старые сообщения перед уже известными.
+    last_time = fresh[-1][1]["sent_at"]
+    if (
+        data.get("history_only") is not True
+        and fresh[-1][0] == len(messages) - 1
+        and not (
+            last_time and conversation.messages.filter(sent_at__gt=last_time).exists()
+        )
+    ):
+        _update_reply_state(lead, conversation, fresh, member.user)
     LeadActivity.objects.create(
         lead=lead,
         actor=member.user,

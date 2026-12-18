@@ -28,9 +28,9 @@ class RehabReportTests(SalesFixtures):
     def test_funnel_counts_how_far_period_leads_went(self):
         self.lead()
         consulted = self.lead()
-        self.move(consulted, "Консультация")
+        self.move(consulted, "Связались")
         admitted = self.lead(addiction="alcohol")
-        self.move(admitted, "Мотивация")
+        self.move(admitted, "Согласовали поступление")
         self.move(admitted, "Поступил")
         refused = self.lead(addiction="drugs")
         self.move(refused, "Отказ", refusal_reason="Дорого")
@@ -39,10 +39,8 @@ class RehabReportTests(SalesFixtures):
             funnel,
             {
                 "Новое": 4,
-                "Консультация": 2,
-                "Мотивация": 1,
-                "Выезд": 1,
-                "Детокс": 1,
+                "Связались": 2,
+                "Согласовали поступление": 1,
                 "Поступил": 1,
             },
         )

@@ -2,6 +2,7 @@
 
 from django.db.models import Q
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 
 from crm.core.phones import phone_digits
 from crm.sales.models import Client, PipelineStage
@@ -13,13 +14,16 @@ MAX_MATCHES = 10
 
 
 def inbox(member):
-    """Открытые обращения, где клиенту ещё не ответили: новая заявка без
+    """Включая повторные обращения из архива: новая заявка без
     первого ответа или сообщение в мессенджере без ответа. Срочные выше,
     затем дольше всех ждущие."""
-    waiting = Q(first_response_at__isnull=True) | Q(awaiting_reply_since__isnull=False)
+    waiting = Q(
+        first_response_at__isnull=True, stage__kind=PipelineStage.Kind.OPEN
+    ) | Q(awaiting_reply_since__isnull=False)
     return (
         leads_for(member)
-        .filter(waiting, stage__kind=PipelineStage.Kind.OPEN)
+        .filter(waiting)
+        .exclude(deferred_until__gt=timezone.now())
         .annotate(waiting_since=Coalesce("awaiting_reply_since", "created_at"))
         .select_related(*LEAD_RELATED)
         .order_by("-urgent", "waiting_since", "id")

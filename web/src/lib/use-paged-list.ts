@@ -65,14 +65,6 @@ export function usePagedList<T extends { id: string }>(
     total: meta.total,
     hasMore: meta.has_more,
     counts: meta.counts || {},
-    /** Изменить счётчики относительно текущих значений (+1/−1). */
-    adjustCounts: (delta: Record<string, number>) =>
-      setMeta((m) => {
-        const counts = { ...(m.counts || {}) };
-        for (const [key, value] of Object.entries(delta))
-          counts[key] = Math.max(0, (counts[key] || 0) + value);
-        return { ...m, counts };
-      }),
     page,
     loading,
     error,

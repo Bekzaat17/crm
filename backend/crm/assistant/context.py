@@ -45,13 +45,17 @@ def _history(lead):
     ]
 
 
-def _messages(lead):
+def _messages(lead, chat_id=None):
     messages = (
-        Message.objects.filter(conversation__lead=lead)
+        Message.objects.filter(
+            conversation__lead=lead, **({"conversation_id": chat_id} if chat_id else {})
+        )
         .exclude(text="")
         # Сообщения без времени (Instagram) — не «самые новые»: в PostgreSQL
         # NULL при сортировке по убыванию оказался бы первым.
-        .order_by(F("sent_at").desc(nulls_last=True), "-position")[:MAX_MESSAGES]
+        .order_by(F("sent_at").desc(nulls_last=True), "-created_at", "-position")[
+            :MAX_MESSAGES
+        ]
     )
     return [
         f"{'Клиент' if m.direction == Message.Direction.INCOMING else 'Центр'}: {m.text}"
@@ -70,16 +74,19 @@ def _tail(lines, budget):
     return list(reversed(kept))
 
 
-def lead_dossier(lead: Lead, transcript: str = "") -> str:
+def lead_dossier(lead: Lead, transcript: str = "", *, chat_id=None, draft=False) -> str:
     """Текст для модели. Профиль и расшифровка целиком; история и переписка
     при превышении объёма теряют самые старые записи."""
     redact = redactor_for(lead)
     transcript = transcript[: MAX_CHARS // 2]
     share = (MAX_CHARS - len(transcript)) // 2
+    if draft:
+        lines = _tail(_messages(lead, chat_id), 8000)
+        return redact("\n".join(lines))
     sections = [
         ("Профиль обращения", _profile(lead)),
         ("История в CRM", _tail(_history(lead), share)),
-        ("Переписка в мессенджере", _tail(_messages(lead), share)),
+        ("Переписка в мессенджере", _tail(_messages(lead, chat_id), share)),
         ("Расшифровка звонка", [transcript] if transcript else []),
     ]
     text = "\n\n".join(

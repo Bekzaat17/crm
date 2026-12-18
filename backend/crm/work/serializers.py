@@ -1,7 +1,7 @@
 from django.utils import timezone
 
 # Связи, которые читает task_data.
-TASK_RELATED = ("lead__client", "lead__assignee__user")
+TASK_RELATED = ("lead__client", "lead__assignee__user", "aftercare_checkin")
 
 
 def task_data(task):
@@ -17,8 +17,12 @@ def task_data(task):
         "client_name": task.lead.client.name,
         "assignee_name": task.lead.assignee.user.name,
         "due_at": task.due_at.isoformat(),
+        "aftercare": hasattr(task, "aftercare_checkin"),
         "completed": bool(task.completed_at),
-        "overdue": not task.completed_at and task.due_at <= timezone.now(),
+        "cancelled": bool(task.cancelled_at),
+        "overdue": not task.cancelled_at
+        and not task.completed_at
+        and task.due_at <= timezone.now(),
         "version": task.version,
     }
 

@@ -131,7 +131,7 @@ class InboxTests(IntakeFixtures):
             self.owner,
             self.org.id,
             moved.id,
-            {"version": moved.version, "stage": self.stage("Консультация")},
+            {"version": moved.version, "stage": self.stage("Связались")},
         )
         items = self.client.get(f"/api/{self.url('inbox')}/").json()["items"]
         self.assertEqual([i["id"] for i in items], [str(urgent.id), str(calm.id)])

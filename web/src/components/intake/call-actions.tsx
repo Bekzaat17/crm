@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ContactSummary } from "./contact-preferences";
 import { Phone } from "lucide-react";
 import { api } from "@/lib/api";
 import { fromLocalInput } from "@/lib/format";
@@ -24,26 +25,44 @@ const telHref = (phone: string) => `tel:${phone.replace(/[^\d+]/g, "")}`;
 /** Номера обращения: звонящий родственник и сам клиент. */
 export function PhoneLinks({ lead }: { lead: LeadRecord }) {
   const numbers = [
-    lead.caller_phone && {
-      phone: lead.caller_phone,
-      label: callerLabel(lead),
-    },
-    lead.phone && { phone: lead.phone, label: lead.client_name },
+    lead.contact_target !== "none" &&
+      lead.contact_target !== "patient" &&
+      lead.caller_phone && {
+        phone: lead.caller_phone,
+        label: callerLabel(lead),
+      },
+    lead.contact_target !== "none" &&
+      lead.contact_target !== "caller" &&
+      lead.phone && { phone: lead.phone, label: lead.client_name },
   ].filter(Boolean) as { phone: string; label: string }[];
   if (!numbers.length)
-    return <p className="small muted">Телефон не указан в карточке.</p>;
+    return (
+      <>
+        <ContactSummary lead={lead} />
+        {lead.contact_target !== "none" && (
+          <p className="small muted">Телефон для связи не указан.</p>
+        )}
+      </>
+    );
   return (
-    <div className="phone-links">
-      {numbers.map((n) => (
-        <a key={n.phone} className="button secondary" href={telHref(n.phone)}>
-          <Phone size={15} aria-hidden />
-          <span>
-            {n.phone}
-            <small>{n.label}</small>
-          </span>
-        </a>
-      ))}
-    </div>
+    <>
+      <ContactSummary lead={lead} />
+      <div className="phone-links">
+        {numbers.map((n) => (
+          <a
+            key={n.phone + n.label}
+            className="button secondary"
+            href={telHref(n.phone)}
+          >
+            <Phone size={15} aria-hidden />
+            <span>
+              {n.phone}
+              <small>{n.label}</small>
+            </span>
+          </a>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -62,6 +81,11 @@ export function CallActions({
   const { busy, error, run } = useMutation();
   const [note, setNote] = useState("");
   const [callback, setCallback] = useState("");
+  if (
+    lead.contact_target === "none" ||
+    (lead.contact_target === "caller" && !lead.caller_id)
+  )
+    return null;
   const log = (outcome: CallOutcome) =>
     run(async () => {
       const saved = await api<LeadRecord>(`${root}/leads/${lead.id}/calls`, {
@@ -97,6 +121,10 @@ export function CallActions({
           </label>
         </div>
       )}
+      <p className="small muted">
+        «Не ответили» — перезвонить через 30 мин, «Занято» — через 15 мин
+        {detailed ? " или в указанное время" : ""}.
+      </p>
       <OutcomeButtons
         label="Итог звонка"
         options={OUTCOMES}

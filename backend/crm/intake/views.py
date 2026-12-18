@@ -19,10 +19,40 @@ THANKS = "Спасибо! Мы свяжемся с вами в ближайше�
 @endpoint(["GET"], authenticated=True)
 def inbox(request, organization_id):
     member = get_membership(request.user, organization_id)
-    rows, total, more = page(selectors.inbox(member), request.GET.get("page", "1"))
-    return JsonResponse(
-        {"items": [lead_data(x) for x in rows], "total": total, "has_more": more}
+    qs = selectors.inbox(member)
+    if request.GET.get("mine") == "1":
+        qs = qs.filter(assignee=member)
+    rows, total, more = page(
+        qs.prefetch_related("conversations"), request.GET.get("page", "1")
     )
+    return JsonResponse(
+        {
+            "items": [
+                {
+                    **lead_data(x),
+                    "repeat_chats": [
+                        {
+                            "id": str(c.id),
+                            "label": f"{c.get_source_display()} · {c.title}",
+                        }
+                        for c in x.conversations.all()
+                    ]
+                    if x.stage.kind != "open"
+                    else [],
+                }
+                for x in rows
+            ],
+            "total": total,
+            "has_more": more,
+        }
+    )
+
+
+@endpoint(["POST"], authenticated=True)
+def repeat_inquiry(request, organization_id, lead_id):
+    member = get_membership(request.user, organization_id)
+    lead = services.repeat_inquiry(member, lead_id, request.payload)
+    return JsonResponse({"id": str(lead.id)}, status=201)
 
 
 @endpoint(["POST"], authenticated=True)
@@ -42,7 +72,7 @@ def lookup(request, organization_id):
     clients, hidden = selectors.phone_matches(member, phone)
     member_leads = list(
         leads_for(member)
-        .filter(client__in=clients)
+        .filter(client__in=clients, stage__kind="open")
         .select_related("stage")
         .order_by("-created_at")
     )

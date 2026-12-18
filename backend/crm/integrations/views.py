@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from crm.core.http import endpoint
 from crm.organizations.context import get_membership
 from crm.organizations.permissions import Perm
+from crm.sales.selectors import find_lead
 
 from . import selectors, services
 from .serializers import center_data, transfer_data
@@ -43,6 +44,12 @@ def edit_center(request, organization_id, center_id):
 def verify_center(request, organization_id, center_id):
     center = services.verify_center(request.user, organization_id, center_id)
     return JsonResponse(center_data(center, True))
+
+
+@endpoint(["GET"], authenticated=True)
+def admission_draft(request, organization_id, lead_id):
+    member = get_membership(request.user, organization_id, Perm.SEND_ADMISSIONS)
+    return JsonResponse(services.draft(find_lead(member, lead_id)))
 
 
 @endpoint(["GET", "POST"], authenticated=True)

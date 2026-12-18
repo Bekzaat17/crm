@@ -12,7 +12,9 @@ export function TaskDetailFields({
   kinds: TaskKindInfo[];
   task?: Details;
 }) {
-  const [kind, setKind] = useState<TaskKind>(task?.kind || "call");
+  const [kind, setKind] = useState<TaskKind>(
+    task?.kind || kinds[0]?.value || "call",
+  );
   const info = kinds.find((k) => k.value === kind);
   return (
     <>
