@@ -4,7 +4,7 @@ import base64
 import json
 import re
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import requests
 from django.conf import settings
@@ -76,7 +76,9 @@ class Client:
             raise ApiError("Сервер номера не настроен.", 503)
         self.tag = str(account.pk)
 
-    def request(self, method, path, data=None, *, png=False, missing=False):
+    def request(
+        self, method, path, data=None, *, png=False, missing=False, collection=False
+    ):
         headers = {
             "X-Api-Key": self.node.key,
             "Accept": "image/png" if png else "application/json",
@@ -95,8 +97,9 @@ class Client:
                     return None
                 if not 200 <= response.status_code < 300:
                     raise ApiError(OFFLINE, 502)
-                body = response.raw.read(524289, decode_content=True)
-                if len(body) > 524288:
+                limit = 4194304 if collection else 524288
+                body = response.raw.read(limit + 1, decode_content=True)
+                if len(body) > limit:
                     raise ValueError
                 if png:
                     if not body.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -105,7 +108,7 @@ class Client:
                 if method == "DELETE" or not body:
                     return {}
                 result = json.loads(body)
-                if not isinstance(result, dict):
+                if not isinstance(result, list if collection else dict):
                     raise ValueError
                 return result
         except (requests.RequestException, HTTPError, ValueError, OSError) as exc:
@@ -136,12 +139,33 @@ class Client:
                 {
                     "name": "default",
                     "start": True,
-                    "config": {"metadata": {"crm": self.tag}, "webhooks": [hook]},
+                    "config": {
+                        "metadata": {"crm": self.tag},
+                        "noweb": {"store": {"enabled": True, "fullSync": False}},
+                        "webhooks": [hook],
+                    },
                 },
             )
         elif current.get("status") in ("STOPPED", "FAILED"):
             action = "start" if current["status"] == "STOPPED" else "restart"
             self.request("POST", SESSION + "/" + action, {})
+
+    def history(self, start, end, offset, limit):
+        query = urlencode(
+            {
+                "filter.timestamp.gte": start,
+                "filter.timestamp.lte": end,
+                "downloadMedia": "false",
+                "offset": offset,
+                "limit": limit,
+            }
+        )
+        rows = self.request(
+            "GET", "/api/default/chats/all/messages?" + query, collection=True
+        )
+        if not isinstance(rows, list) or len(rows) > limit:
+            raise ApiError("Не удалось проверить историю WhatsApp.", 502)
+        return rows
 
     def remove(self):
         if self.session() is not None:

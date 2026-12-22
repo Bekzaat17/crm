@@ -78,24 +78,46 @@ def workspace(context, data):
     actor, org = member.user, member.organization_id
     action = data.get("action", "read")
     lead = find_lead(member, identifier(data.get("lead_id")), lock=True)
-    chat = (
-        Conversation.objects.select_for_update()
-        .filter(
-            organization_id=org,
-            account=None,
-            lead=lead,
-            tracking=True,
-            source=clean_source(data.get("source")),
-            external_id=clean_external_id(data.get("external_id")),
+    from .tracking import server_chat
+
+    source = clean_source(data.get("source"))
+    address = clean_external_id(data.get("external_id"))
+    server = server_chat(member, source, address)
+    if server is False:
+        chat = (
+            Conversation.objects.select_for_update()
+            .filter(
+                organization_id=org,
+                account=None,
+                lead=lead,
+                tracking=True,
+                source=source,
+                external_id=address,
+            )
+            .first()
         )
-        .first()
-    )
+    elif server and str(server.pk) == str(data.get("server_chat")):
+        chat = (
+            Conversation.objects.select_for_update()
+            .filter(pk=server.pk, lead=lead, account_id=server.account_id)
+            .first()
+        )
+    else:
+        chat = None
     if not chat:
         raise ApiError("Чат отключён или привязка изменилась. Обновите панель.", 409)
     if action != "read":
         require_version(lead, data, "Карточка изменилась. Обновите панель.")
     if action in ("analysis", "draft"):
-        assistant.request_chat(actor, org, lead.pk, chat, action, data.get("credits"))
+        assistant.request_chat(
+            actor,
+            org,
+            lead.pk,
+            chat,
+            action,
+            data.get("credits"),
+            data.get("operation"),
+        )
     elif action == "repeat":
         lead = repeat_inquiry(
             member, lead.id, {"version": data["version"], "chat_id": str(chat.pk)}
@@ -175,6 +197,7 @@ def workspace(context, data):
             "run": run_data(latest) if latest else None,
         }
     return dict(
+        server_chat=str(chat.pk) if chat.account_id else None,
         assistant=ai,
         warning=warning,
         lead=subset(lead_data(lead), VISIBLE),

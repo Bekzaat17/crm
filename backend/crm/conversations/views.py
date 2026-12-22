@@ -6,7 +6,7 @@ from crm.organizations.context import get_membership
 
 from . import tokens, tracking, workspace
 from .http import extension_endpoint
-from .selectors import lead_conversations, lead_search
+from .selectors import lead_conversations, lead_search, ordered_messages
 from .serializers import conversation_data, lead_option, token_data
 from .services import import_fragment
 
@@ -58,7 +58,7 @@ def conversations(request, organization_id, lead_id):
                 conversation__in=conversations.values("pk"),
                 pk=identifier(request.GET["before"]),
             )
-            .select_related("batch")
+            .select_related("batch", "conversation__account")
             .first()
         )
         if not cursor:
@@ -72,13 +72,20 @@ def conversations(request, organization_id, lead_id):
                 | Q(batch=cursor.batch, position__lt=cursor.position)
             )
         else:
-            rows = rows.filter(
-                Q(created_at__lt=cursor.created_at)
-                | Q(created_at=cursor.created_at, pk__lt=cursor.pk)
+            before = Q(created_at__lt=cursor.created_at) | Q(
+                created_at=cursor.created_at, pk__lt=cursor.pk
             )
-        older = list(
-            rows.order_by("-batch__created_at", "-position", "-created_at", "-pk")[:200]
-        )
+            if (
+                cursor.conversation.account_id
+                and cursor.conversation.account.provider == "waha"
+            ):
+                from django.db.models.functions import Coalesce
+
+                rows = rows.annotate(actual_time=Coalesce("sent_at", "created_at"))
+                stamp = cursor.sent_at or cursor.created_at
+                before = Q(actual_time__lt=stamp) | (Q(actual_time=stamp) & before)
+            rows = rows.filter(before)
+        older = list(ordered_messages(rows)[:200])
         return JsonResponse({"items": [message_data(m) for m in reversed(older)]})
     return JsonResponse({"items": [conversation_data(c) for c in conversations]})
 

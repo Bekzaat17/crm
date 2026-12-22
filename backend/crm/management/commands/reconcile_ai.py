@@ -44,6 +44,14 @@ class Command(BaseCommand):
             for row in UsageAttempt.objects.filter(day=day, ceiling__gt=0).iterator():
                 count += 1
                 if (
+                    row.state == "no_charge"
+                    and row.cost == 0
+                    and not row.request_id
+                    and row.evidence
+                    and row.corrections
+                ):
+                    continue
+                if (
                     not row.request_id
                     or row.cost is None
                     or actual.pop(row.request_id, None) != row.cost
@@ -52,7 +60,10 @@ class Command(BaseCommand):
                     failures += 1
             if failures or actual:
                 cfg.stopped = True
-                cfg.save(update_fields=["stopped"])
+                cfg.review_days = sorted(set(cfg.review_days + [day.isoformat()]))
+            else:
+                cfg.review_days = [d for d in cfg.review_days if d != day.isoformat()]
+            cfg.save(update_fields=["stopped", "review_days"])
         if failures or actual:
             raise CommandError(
                 f"ИИ остановлен. Не совпали {failures} записей CRM, лишних у провайдера {len(actual)}."

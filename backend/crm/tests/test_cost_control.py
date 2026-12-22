@@ -80,9 +80,10 @@ class Costs(AssistantFixtures):
         self.model.request_id = "secret_request_id"
         self.url_usage = "/api/" + self.url("assistant/usage") + "/"
 
-    def analyze(self):
+    def analyze(self, operation=None):
         return self.post(
-            self.url(f"leads/{self.lead_record.id}/assistant/analyze"), {"credits": 5}
+            self.url(f"leads/{self.lead_record.id}/assistant/analyze"),
+            {"credits": 5, "operation": operation or str(uuid.uuid4())},
         )
 
     def test_rotation(self):
@@ -276,6 +277,7 @@ class Costs(AssistantFixtures):
                 self.org.id,
                 self.lead_record.id,
                 SimpleUploadedFile("call.wav", b"audio"),
+                operation=uuid.uuid4(),
             )
         worker.process_all(kit)
         self.assertEqual(len(speech.received), 1)
@@ -288,7 +290,12 @@ class Costs(AssistantFixtures):
         key = "x" * 36
         config = json.dumps({str(self.org.pk): dict(key=key, actor=str(self.owner.pk))})
         payload = json.dumps(
-            dict(kind="report", operation=str(uuid.uuid4()), prompt="JSON")
+            dict(
+                kind="report",
+                operation=str(uuid.uuid4()),
+                prompt=json.dumps(dict(resident={"days_in_rehab":2},reports={},task_count=0,session_count=0)),
+                projection="metrics-v1",
+            )
         ).encode()
         stamp = str(int(time.time()))
         sig = hmac.digest(

@@ -66,9 +66,9 @@ async function send<T>(
       0,
     );
   }
-  const result = await response
-    .json()
-    .catch(() => ({ error: "Сервис временно недоступен. Попробуйте позже." }));
+  const result = await response.json().catch(() => {
+    throw new ApiError("Ответ не получен. Повторите запрос.", 502);
+  });
   if (result.csrf_token) csrfToken = result.csrf_token;
   if (response.status === 401 && !PUBLIC.some((p) => path.startsWith(p)))
     redirectToLogin();
@@ -82,6 +82,19 @@ async function send<T>(
 
 /** GET без данных, POST с JSON-телом. */
 export function api<T>(path: string, data?: Record<string, unknown>) {
+  if (typeof data?.operation === "string") {
+    return paidRequest(
+      path + ":" + String(data.kind ?? ""),
+      data.operation,
+      (operation) =>
+        send<T>(
+          path,
+          "POST",
+          JSON.stringify({ ...data, operation }),
+          "application/json",
+        ),
+    );
+  }
   return data === undefined
     ? send<T>(path, "GET")
     : send<T>(path, "POST", JSON.stringify(data), "application/json");
@@ -89,6 +102,12 @@ export function api<T>(path: string, data?: Record<string, unknown>) {
 
 /** Загрузка файла: POST multipart/form-data. */
 export function upload<T>(path: string, form: FormData) {
+  const key = form.get("operation");
+  if (typeof key === "string")
+    return paidRequest(path, key, (operation) => {
+      form.set("operation", operation);
+      return send<T>(path, "POST", form);
+    });
   return send<T>(path, "POST", form);
 }
 
@@ -96,4 +115,29 @@ export function errorMessage(error: unknown) {
   return error instanceof Error
     ? error.message
     : "Не удалось выполнить действие.";
+}
+
+// Не сохраняем сообщения и файлы. При потере ответа повтор использует тот же UUID.
+async function paidRequest<T>(
+  scope: string,
+  proposed: string,
+  sendOnce: (id: string) => Promise<T>,
+) {
+  const key = "crm:ai:" + scope;
+  const id = sessionStorage.getItem(key) || proposed;
+  sessionStorage.setItem(key, id);
+  try {
+    const result = await sendOnce(id);
+    sessionStorage.removeItem(key);
+    return result;
+  } catch (e) {
+    if (
+      e instanceof ApiError &&
+      e.status >= 400 &&
+      e.status < 500 &&
+      e.status !== 408
+    )
+      sessionStorage.removeItem(key);
+    throw e;
+  }
 }

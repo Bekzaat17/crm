@@ -66,15 +66,22 @@ class Command(BaseCommand):
         try:
             while True:
                 close_old_connections()
-                if time.monotonic() >= next_reminders:
+                tick = time.monotonic()
+                if tick >= next_reminders:
                     if mode in ("all", "events"):
                         schedule_reminders()
                         scan_scenarios()
                     if mode == "monitor":
+                        from django.db import connection
+
                         from crm.channels.pairing import monitor
 
+                        if connection.vendor == "postgresql" and not options["once"]:
+                            return monitor(continuous=True)
                         monitor()
-                    next_reminders = time.monotonic() + REMINDER_INTERVAL
+                    next_reminders = (
+                        tick if mode == "monitor" else time.monotonic()
+                    ) + REMINDER_INTERVAL
                 # Один проход (--once, например по cron) не чистит: для этого
                 # есть purge_expired, иначе очистка шла бы при каждом запуске.
                 if (

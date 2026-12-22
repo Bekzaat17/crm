@@ -128,6 +128,9 @@ def sync_state(account, status, number=""):
                     .first()
                 )
                 if old:
+                    from .recovery import restart_from
+
+                    current.recovery = restart_from(old)
                     Conversation.objects.filter(
                         account=old, organization_id=current.organization_id
                     ).update(account=current, auto_paused=True)
@@ -149,7 +152,14 @@ def sync_state(account, status, number=""):
     current.last_error = error
     current.last_checked = timezone.now()
     current.save(
-        update_fields=["last_checked", "last_error", "is_active", "external_id", "name"]
+        update_fields=[
+            "recovery",
+            "last_checked",
+            "last_error",
+            "is_active",
+            "external_id",
+            "name",
+        ]
     )
     return status, current
 
@@ -198,6 +208,7 @@ def disconnect(actor, account):
     kit_for(account).transport.remove()
     with transaction.atomic():
         current = ChannelAccount.objects.select_for_update().get(pk=account.pk)
+        current.history_items.all().delete()
         current.waha_slot = None
         current.auto_reply = False
         current.is_active = False
@@ -207,25 +218,92 @@ def disconnect(actor, account):
         audit.record(account.organization_id, actor, "channel.updated", current.pk)
 
 
-def monitor():
-    """Проверяем владельца каждого узла. Сбои связи не освобождают слот."""
-    from concurrent.futures import ThreadPoolExecutor
+def monitor(*, continuous=False):
+    """Отдельный срок на канал. Медленный узел не задерживает следующий цикл других."""
+    import logging
+    import time
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    from urllib.parse import urlsplit
 
-    from django.db import connections
+    from django.db import close_old_connections, connections
+    from django.db.models import F
+
+    parallel = connection.vendor == "postgresql" and not connection.in_atomic_block
 
     def check(account):
         try:
             check_node(account)
+            if ChannelAccount.objects.filter(
+                pk=account.pk,
+                is_active=True,
+                recovery__end__isnull=False,
+                recovery__retry__isnull=True,
+            ).exists():
+                return 5
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "Опрос канала %s: %s", account.pk, type(exc).__name__
+            )
         finally:
-            connections.close_all()
+            if parallel:
+                connections.close_all()
+        return 60
 
-    accounts = ChannelAccount.objects.filter(provider=WAHA, waha_slot__isnull=False)
-    if connection.vendor == "postgresql" and not connection.in_atomic_block:
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            list(pool.map(check, accounts))
-    else:
-        for account in accounts:
-            check_node(account)
+    due = {}
+    pending = {}
+
+    def accounts():
+        return ChannelAccount.objects.filter(
+            provider=WAHA, waha_slot__isnull=False
+        ).order_by(F("last_checked").asc(nulls_first=True))
+
+    if not parallel:
+        for account in accounts():
+            check(account)
+        return
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        while True:
+            close_old_connections()
+            nodes = waha.nodes()
+            rows = list(accounts())
+            active = {a.pk for a in rows}
+            due = {pk: t for pk, t in due.items() if pk in active}
+
+            def host(account):
+                node = nodes.get(account.waha_slot)
+                return urlsplit(node.url).hostname if node else ""
+
+            cap = 3 if len({host(a) for a in rows}) > 1 else 6
+            busy = {pk for pk, _, _ in pending.values()}
+            ready = [
+                a
+                for a in rows
+                if a.pk not in busy and due.get(a.pk, 0) <= time.monotonic()
+            ]
+            ready.sort(key=lambda a: due.get(a.pk, 0))
+            while ready or pending:
+                for account in list(ready):
+                    if len(pending) >= 6:
+                        break
+                    name = host(account)
+                    if sum(h == name for _, h, _ in pending.values()) >= cap:
+                        continue
+                    pending[pool.submit(check, account)] = (
+                        account.pk,
+                        name,
+                        time.monotonic(),
+                    )
+                    ready.remove(account)
+                done, _ = wait(pending, timeout=2, return_when=FIRST_COMPLETED)
+                for task in done:
+                    pk, _, started = pending.pop(task)
+                    due[pk] = max(time.monotonic() + 1, started + task.result())
+                if continuous and not ready:
+                    break
+            if not continuous:
+                return
+            if not pending:
+                time.sleep(2)
 
 
 def check_node(account):
@@ -250,7 +328,7 @@ def check_node(account):
                 ):
                     disconnect(current.created_by, current)
             return
-        sync_state(account, state, waha.identity(info.get("me")))
+        _, active = sync_state(account, state, waha.identity(info.get("me")))
     except ApiError:
         ChannelAccount.objects.filter(
             pk=account.pk, waha_slot=account.waha_slot
@@ -259,3 +337,8 @@ def check_node(account):
             last_error="Связь с WhatsApp потеряна. Проверьте номер.",
             last_checked=timezone.now(),
         )
+        return
+    if active.is_active:
+        from .recovery import recover
+
+        recover(active, info)

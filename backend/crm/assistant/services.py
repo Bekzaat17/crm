@@ -170,11 +170,47 @@ def confirm_quote(pricing, credits):
         raise ApiError("Подтвердите актуальную стоимость. Обновите страницу.", 409)
 
 
-def _enqueue(actor, company_id, lead_id, kind, *, quote=None, **fields):
+def action_key(org, actor, kind, operation, quote, lead=None, chat=None, audio=None):
+    """Сериализовано блокировкой счёта. Повтор возвращает исходное задание."""
+    from uuid import UUID, uuid5
+
+    from crm.core.crypto import decrypt
+    from crm.core.tokens import digest
+
+    kit = configured_kit()
+    if not kit or not kit.external:
+        return {}, None
+    try:
+        key = uuid5(UUID(str(org)), f"action:{actor.pk}:{UUID(str(operation))}")
+    except ValueError:
+        raise ApiError("Обновите приложение для защищённой оплаты ИИ.", 409)
+    media = digest(decrypt(audio)) if audio else ""
+    stamp = digest(f"{kind}:{lead}:{getattr(chat, 'pk', None)}:{quote}:{media}")
+    existing = AssistantRun.objects.filter(
+        organization_id=org, requested_by=actor, operation=key
+    ).first()
+    if existing and existing.request_hash != stamp:
+        raise ApiError("Данные операции изменились.", 409)
+    return dict(operation=key, request_hash=stamp), existing
+
+
+def _enqueue(actor, company_id, lead_id, kind, *, quote=None, operation=None, **fields):
     member = get_membership(actor, company_id)
     lead = find_lead(member, lead_id, lock=True)
     settings = credits.lock_account(company_id)
     Availability(configured_kit(), settings).require(kind)
+    keys, existing = action_key(
+        company_id,
+        actor,
+        kind,
+        operation,
+        quote,
+        lead.pk,
+        fields.get("chat"),
+        fields.get("audio"),
+    )
+    if existing:
+        return existing
     # Пока предыдущий разбор этого вида не завершён, новый не ставится:
     # повторное нажатие возвращает тот же разбор, а новую запись звонка
     # просим прислать позже, чтобы не потерять её молча.
@@ -183,6 +219,8 @@ def _enqueue(actor, company_id, lead_id, kind, *, quote=None, **fields):
     ).first()
     if pending and kind == AssistantRun.Kind.CALL:
         raise ApiError("Предыдущая запись ещё разбирается. Дождитесь результата.", 409)
+    if pending and keys:
+        raise ApiError("Запрос уже обрабатывается.", 409)
     if pending:
         return pending
     pricing = billing.price(configured_kit(), kind, fields.get("seconds", 0))
@@ -197,6 +235,7 @@ def _enqueue(actor, company_id, lead_id, kind, *, quote=None, **fields):
         lead=lead,
         requested_by=actor,
         kind=kind,
+        **keys,
         **fields,
     )
     credits.reserve(run, settings)
@@ -204,31 +243,40 @@ def _enqueue(actor, company_id, lead_id, kind, *, quote=None, **fields):
 
 
 @transaction.atomic
-def request_chat(actor, company_id, lead_id, chat, kind, quote=None):
+def request_chat(actor, company_id, lead_id, chat, kind, quote=None, operation=None):
     from .chat import check_chat
 
     if kind not in (AssistantRun.Kind.DRAFT, AssistantRun.Kind.ANALYSIS):
         raise ApiError("Неизвестное действие.")
     check_chat(chat, lead_id, kind)
-    return _enqueue(actor, company_id, lead_id, kind, chat=chat, quote=quote)
+    return _enqueue(
+        actor, company_id, lead_id, kind, chat=chat, quote=quote, operation=operation
+    )
 
 
 @transaction.atomic
-def request_analysis(actor, company_id, lead_id, kind="analysis", quote=None):
+def request_analysis(
+    actor, company_id, lead_id, kind="analysis", quote=None, operation=None
+):
     if kind not in ("quality", "analysis"):
         raise ApiError("Неизвестный вид анализа.")
-    return _enqueue(actor, company_id, lead_id, kind, quote=quote)
+    return _enqueue(actor, company_id, lead_id, kind, quote=quote, operation=operation)
 
 
 @transaction.atomic
-def summary(actor, org, quote=None):
+def summary(actor, org, quote=None, operation=None):
     get_membership(actor, org, Perm.MANAGE_AI)
     cfg = credits.lock_account(org)
     kit = configured_kit()
     Availability(kit, cfg).require("summary")
+    keys, existing = action_key(org, actor, "summary", operation, quote)
+    if existing:
+        return existing
     pending = AssistantRun.objects.filter(
         organization_id=org, kind="summary", status__in=ACTIVE
     ).first()
+    if pending and keys:
+        raise ApiError("Запрос уже обрабатывается.", 409)
     if pending:
         return pending
     pricing = billing.price(kit, "summary")
@@ -237,6 +285,7 @@ def summary(actor, org, quote=None):
         organization_id=org,
         requested_by=actor,
         kind="summary",
+        **keys,
         pricing=pricing,
         credits=pricing["credits"],
     )
@@ -264,7 +313,7 @@ def _audio(upload):
 
 
 @transaction.atomic
-def request_call_analysis(actor, company_id, lead_id, upload):
+def request_call_analysis(actor, company_id, lead_id, upload, operation=None):
     name, audio, seconds = _audio(upload)
     return _enqueue(
         actor,
@@ -272,6 +321,7 @@ def request_call_analysis(actor, company_id, lead_id, upload):
         lead_id,
         AssistantRun.Kind.CALL,
         audio=audio,
+        operation=operation,
         audio_name=name,
         seconds=seconds,
     )

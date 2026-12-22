@@ -93,7 +93,10 @@ function Draft({
         disabled={pending || start.busy}
         onClick={() =>
           void start.run(async () => {
-            const r = await api<{ id: string }>(path, { credits: price });
+            const r = await api<{ id: string }>(path, {
+              operation: crypto.randomUUID(),
+              credits: price,
+            });
             setId(r.id);
           })
         }

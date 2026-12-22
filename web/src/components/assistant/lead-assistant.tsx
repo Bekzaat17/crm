@@ -275,6 +275,7 @@ export function LeadAssistant({
                 onClick={() =>
                   void request.run(() =>
                     api(`${path}/analyze`, {
+                      operation: crypto.randomUUID(),
                       credits: settings.budget.prices.analysis,
                     }),
                   )
@@ -294,6 +295,7 @@ export function LeadAssistant({
                   void request.run(() =>
                     api(path + "/analyze", {
                       kind: "quality",
+                      operation: crypto.randomUUID(),
                       credits: settings.budget.prices.quality,
                     }),
                   )
@@ -344,6 +346,7 @@ export function LeadAssistant({
                         )
                           return;
                         form.delete("quote");
+                        form.append("operation", crypto.randomUUID());
                         form.append("max_credits", String(quote.credits));
                       }
                       await upload(path + "/call", form);

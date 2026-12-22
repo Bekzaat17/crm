@@ -98,7 +98,12 @@ export function showAssistant(box: HTMLElement, card: Card, run: Run) {
     const title = kind === "draft" ? "Черновик ответа" : "Разобрать чат";
     const start = button(
       waiting ? "Готовим…" : title + " · до " + agent.price + " кр.",
-      () => run(kind, { credits: agent.price }, "Запрос принят"),
+      () =>
+        run(
+          kind,
+          { credits: agent.price, operation: crypto.randomUUID() },
+          "Запрос принят",
+        ),
     );
     start.disabled = !!waiting;
     box.append(start);

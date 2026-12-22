@@ -354,6 +354,15 @@ export type ReplyTemplate = WhatsAppTemplate & { variables: number };
 export type ChannelAccount = {
   auto_reply: boolean;
   last_checked: string | null;
+  recovery: {
+    through?: number;
+    restored?: number;
+    start?: number;
+    offset?: number;
+    error?: string;
+    review?: string;
+    applying?: boolean;
+  };
   id: string;
   provider: "telegram_bot" | "whatsapp_cloud" | "instagram_login" | "waha";
   provider_label: string;

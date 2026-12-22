@@ -9,6 +9,9 @@ export type LeadOption = {
 };
 export type ChatStatus = {
   tracked: boolean;
+  server?: boolean;
+  channel?: string;
+  conversation_id?: string;
   lead?: { id: string; title: string; client_name: string };
   message_count?: number;
 };
@@ -69,6 +72,7 @@ export type AgentRun = {
   };
 };
 export type Card = {
+  server_chat?: string;
   assistant?: Partial<
     Record<"analysis" | "draft", { price: number; run: AgentRun | null }>
   >;
@@ -162,12 +166,36 @@ export class CrmClient {
     });
   }
 
-  workspace(
+  async workspace(
     chat: ChatRef,
     lead_id: string,
     data: Record<string, unknown> = {},
   ) {
-    return this.call<Card>("workspace/", { ...data, ...chat, lead_id });
+    const body = { ...data, ...chat, lead_id };
+    if (typeof data.operation !== "string")
+      return this.call<Card>("workspace/", body);
+    const key = "ai:" + lead_id + ":" + String(data.action);
+    const operation =
+      (await chrome.storage.session.get(key))[key] || data.operation;
+    await chrome.storage.session.set({ [key]: operation });
+    try {
+      const result = await this.call<Card>("workspace/", {
+        ...body,
+        operation,
+      });
+      if (!result.lead) throw new CrmError("Повторите запрос", 502);
+      await chrome.storage.session.remove(key);
+      return result;
+    } catch (error) {
+      if (
+        error instanceof CrmError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408
+      )
+        await chrome.storage.session.remove(key);
+      throw error;
+    }
   }
 
   untrack(chat: ChatRef) {

@@ -39,7 +39,20 @@ class Command(BaseCommand):
             )
         slots = ChannelAccount.objects.filter(waha_slot__isnull=False)
         result["waha"] = dict(
-            reserved=slots.count(), inactive=slots.filter(is_active=False).count()
+            reserved=slots.count(),
+            inactive=slots.filter(is_active=False).count(),
+            recovering=slots.filter(recovery__end__isnull=False).count(),
+            errors=slots.filter(recovery__error__isnull=False).count(),
+            manual=slots.filter(recovery__review__isnull=False).count(),
+            unchecked=slots.filter(recovery__through__isnull=True).count(),
+            oldest_seconds=max(
+                (
+                    int(now.timestamp()) - s["through"]
+                    for s in slots.values_list("recovery", flat=True)
+                    if s.get("through")
+                ),
+                default=0,
+            ),
         )
         result["ai"] = dict(
             stopped=AIControl.objects.filter(stopped=True).exists(),

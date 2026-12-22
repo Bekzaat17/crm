@@ -9,6 +9,19 @@ def channel_data(account):
         "id": str(account.id),
         "auto_reply": account.auto_reply,
         "last_checked": account.last_checked,
+        "recovery": {
+            k: account.recovery[k]
+            for k in (
+                "through",
+                "restored",
+                "start",
+                "offset",
+                "error",
+                "review",
+                "applying",
+            )
+            if k in account.recovery
+        },
         "provider": account.provider,
         "provider_label": account.get_provider_display(),
         "name": account.name,

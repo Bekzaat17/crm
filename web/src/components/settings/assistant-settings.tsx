@@ -15,8 +15,7 @@ const features: Record<string, string> = {
   quality: "Контроль качества переписки",
   summary: "Сводка руководителя",
   auto: "Автоответ на приветствие в WhatsApp",
-  report: "Отчёты RehabPro",
-  translate: "Перевод отчётов на казахский",
+  report: "Отчёты RehubPro на русском и казахском",
 };
 const scopes: [CreditScope, string][] = [
   ["company", "Вся компания"],
@@ -241,6 +240,7 @@ export function AssistantSettings() {
             onClick={() =>
               void generate.run(() =>
                 api(root + "/assistant/summary", {
+                  operation: crypto.randomUUID(),
                   credits: budget.prices.summary,
                 }),
               )

@@ -50,6 +50,7 @@ def analyze_lead(request, organization_id, lead_id):
         lead_id,
         request.payload.get("kind", "analysis"),
         request.payload.get("credits"),
+        request.payload.get("operation"),
     )
     return JsonResponse(run_data(run), status=201)
 
@@ -80,6 +81,8 @@ def analyze_call(request, organization_id, lead_id):
                 organization_id,
                 lead_id,
                 "call",
+                operation=request.POST.get("operation"),
+                quote=quote["credits"],
                 audio_name=name,
                 audio=content,
                 seconds=seconds,
@@ -205,7 +208,12 @@ def usage(request, organization_id):
 def summary(request, organization_id):
     get_membership(request.user, organization_id, Perm.MANAGE_AI)
     run = (
-        services.summary(request.user, organization_id, request.payload.get("credits"))
+        services.summary(
+            request.user,
+            organization_id,
+            request.payload.get("credits"),
+            request.payload.get("operation"),
+        )
         if request.method == "POST"
         else AssistantRun.objects.filter(
             organization_id=organization_id, kind="summary"
@@ -245,6 +253,7 @@ def draft(request, organization_id, chat_id):
                 chat,
                 "draft",
                 request.payload.get("credits"),
+                request.payload.get("operation"),
             )
             if (
                 run.requested_by_id != request.user.pk

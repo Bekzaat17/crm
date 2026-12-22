@@ -167,3 +167,52 @@ class Burst(TransactionTestCase):
                 self.assertEqual(chat.organization_id, chat.account.organization_id)
                 self.assertEqual(chat.lead.organization_id, chat.organization_id)
                 self.assertEqual(chat.messages.count(), 10)
+            # 100 номеров пропустили одинаковый ID в разных центрах.
+            from datetime import timedelta
+            from unittest.mock import patch
+
+            from crm.channels.models import ChannelAccount
+            from crm.channels.waha import Client as WahaClient
+
+            mapping = {key: phone for key, phone, _ in accounts}
+            ChannelAccount.objects.update(
+                created_at=timezone.now() - timedelta(hours=1)
+            )
+
+            def session(client):
+                return dict(
+                    status="WORKING",
+                    me={"id": mapping[client.tag] + "@c.us"},
+                    config={"noweb": {"store": {"enabled": True}}},
+                )
+
+            def history(client, start, end, offset, limit):
+                if offset:
+                    return []
+                return [
+                    {
+                        "from": "77011111111@c.us",
+                        "fromMe": False,
+                        "id": "missing",
+                        "timestamp": end - 1,
+                        "body": "restored " + client.tag,
+                    }
+                ]
+
+            with (
+                patch.object(WahaClient, "session", session),
+                patch.object(WahaClient, "history", history),
+            ):
+                pairing.monitor()
+                pairing.monitor()
+            self.assertEqual(Message.objects.count(), 1100)
+            self.assertEqual(Lead.objects.count(), count)
+            for msg in Message.objects.filter(external_id="missing").select_related(
+                "conversation"
+            ):
+                self.assertEqual(
+                    msg.text, "restored " + str(msg.conversation.account_id)
+                )
+            self.assertEqual(
+                ChannelAccount.objects.filter(recovery__restored=1).count(), 100
+            )

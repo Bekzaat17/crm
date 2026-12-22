@@ -68,6 +68,7 @@ class AssistantRun(models.Model):
     context_stamp = models.CharField(max_length=100, blank=True)
     seconds = models.PositiveIntegerField(default=0)
     operation = models.UUIDField(null=True, unique=True)
+    request_hash = models.CharField(max_length=64, blank=True)
     source_version = models.PositiveIntegerField(null=True)
     credits = models.PositiveIntegerField(default=0)
     applied = models.JSONField(default=dict, blank=True)
@@ -131,6 +132,7 @@ class AIControl(models.Model):
     """Единственная строка для короткой транзакции денежного резерва платформы."""
 
     stopped = models.BooleanField(default=False)
+    review_days = models.JSONField(default=list, blank=True)
 
 
 class UsageAttempt(models.Model):
@@ -154,6 +156,7 @@ class UsageAttempt(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True)
     evidence = models.CharField(max_length=120, blank=True)
+    corrections = models.JSONField(default=list, blank=True)
 
     class Meta:
         constraints = [

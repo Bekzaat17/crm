@@ -49,7 +49,48 @@ def summary(conversation):
     }
 
 
+def server_chat(member, source, address):
+    """Return False for extension mode, None when QR owns an ambiguous or missing chat."""
+    if source != "whatsapp":
+        return False
+    from crm.channels.models import ChannelAccount, ChatAlias
+
+    accounts = ChannelAccount.objects.filter(
+        organization_id=member.organization_id,
+        provider="waha",
+        waha_slot__isnull=False,
+        external_id__gt="",
+    )
+    if not accounts.exists():
+        return False
+    address = address.replace("@s.whatsapp.net", "@c.us")
+    aliases = ChatAlias.objects.filter(account__in=accounts, address=address).values(
+        "conversation_id"
+    )
+    chats = list(
+        Conversation.objects.select_related("lead__client", "account__branch").filter(
+            Q(external_id=address) | Q(pk__in=aliases),
+            organization_id=member.organization_id,
+            account__in=accounts.filter(is_active=True),
+            lead__in=leads_for(member),
+            source=source,
+        )[:2]
+    )
+    return chats[0] if len(chats) == 1 else None
+
+
 def lookup(member, query):
+    server = server_chat(
+        member,
+        clean_source(query.get("source")),
+        clean_external_id(query.get("external_id")),
+    )
+    if server is not False:
+        result = summary(server)
+        result["server"] = True
+        if server:
+            result["channel"] = f"{server.account.name} · {server.account.branch.name}"
+        return result
     return summary(
         _visible(
             member,

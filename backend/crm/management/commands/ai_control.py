@@ -17,6 +17,12 @@ class Command(BaseCommand):
         parser.add_argument("--attempt", type=int)
         parser.add_argument("--cost", type=int)
         parser.add_argument("--evidence")
+        parser.add_argument("--request-id")
+        parser.add_argument(
+            "--no-charge",
+            action="store_true",
+            help="Документально подтверждено отсутствие записи в счёте",
+        )
 
     @transaction.atomic
     def handle(self, action, attempt, cost, evidence, **options):
@@ -69,7 +75,9 @@ class Command(BaseCommand):
                 not attempt
                 or cost is None
                 or cost < 0
+                or cost > 10**15
                 or not evidence
+                or not evidence.strip()
                 or len(evidence) > 120
             ):
                 raise CommandError(
@@ -77,7 +85,18 @@ class Command(BaseCommand):
                 )
             row = (
                 UsageAttempt.objects.select_for_update()
-                .filter(pk=attempt, state__in=["unknown", "excess"])
+                .filter(
+                    pk=attempt,
+                    ceiling__gt=0,
+                    state__in=[
+                        "unknown",
+                        "excess",
+                        "done",
+                        "error",
+                        "verified",
+                        "no_charge",
+                    ],
+                )
                 .first()
             )
             if not row:
@@ -85,12 +104,66 @@ class Command(BaseCommand):
             run = AssistantRun.objects.select_for_update().get(pk=row.run_id)
             if run.status not in ("done", "failed"):
                 raise CommandError("Дождитесь завершения операции.")
-            row.state = "verified"
+            cfg = billing.control()
+            request_id = (options.get("request_id") or row.request_id).strip()
+            if options.get("no_charge"):
+                if cost or options.get("request_id"):
+                    raise CommandError(
+                        "Для отсутствующей операции стоимость должна быть нулевой, без --request-id."
+                    )
+                request_id = ""
+            if cost and not request_id:
+                raise CommandError("Для подтверждённого расхода нужен --request-id.")
+            if len(request_id) > 200 or (
+                request_id
+                and UsageAttempt.objects.exclude(pk=row.pk)
+                .filter(request_id=request_id)
+                .exists()
+            ):
+                raise CommandError("Проверьте уникальность идентификатора провайдера.")
+            if any(x["evidence"] == evidence for x in row.corrections):
+                raise CommandError("Документ уже использован в этой операции.")
+            row.corrections.append(
+                dict(
+                    previous=row.cost,
+                    previous_id=row.request_id,
+                    state=row.state,
+                    cost=cost,
+                    request=request_id,
+                    evidence=evidence,
+                    at=timezone.now().isoformat(),
+                )
+            )
+            row.request_id = request_id
+            row.state = "verified" if request_id else "no_charge"
             row.evidence = evidence
             row.cost = cost
             row.resolved_at = timezone.now()
             row.save()
-            credits.settle(run, run.status == "done")
+            closed = run.entries.exclude(kind="hold").exists()
+            if not closed:
+                credits.settle(run, run.status == "done")
+            elif not run.usage.filter(
+                state__in=["unknown", "pending", "excess"]
+            ).exists():
+                # Корректировка счёта провайдера не разрешает повторный дебет клиента.
+                hold = run.entries.get(kind="hold")
+                taken = -sum(run.entries.values_list("amount", flat=True))
+                expected = billing.units(
+                    run.pricing, sum(run.usage.values_list("cost", flat=True))
+                )
+                if taken > expected:
+                    run.entries.create(
+                        organization_id=run.organization_id,
+                        reference=f"adjust:{row.pk}:{len(row.corrections)}",
+                        kind="return",
+                        period=hold.period,
+                        agent=hold.agent,
+                        amount=taken - expected,
+                    )
+            cfg.review_days = sorted(set(cfg.review_days + [row.day.isoformat()]))
+            cfg.stopped = True
+            cfg.save()
             if cost > row.ceiling:
                 self.stdout.write(
                     "Превышен резерв. Проверьте тариф перед возобновлением."
@@ -99,6 +172,8 @@ class Command(BaseCommand):
             else:
                 return
         cfg = billing.control()
+        if action == "resume" and cfg.review_days:
+            raise CommandError("Сначала сверьте дни: " + ", ".join(cfg.review_days))
         if (
             action == "resume"
             and UsageAttempt.objects.filter(state__in=["unknown", "excess"]).exists()

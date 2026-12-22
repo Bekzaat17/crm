@@ -17,7 +17,7 @@ from crm.organizations.models import Membership
 
 from . import billing, credits
 from .models import AssistantRun
-from .redaction import Redactor
+from .reports import report_prompt
 from .services import Availability, configured_kit
 from .worker import queue
 
@@ -82,7 +82,8 @@ def report(request):
     kind = request.payload.get("kind")
     text = request.payload.get("prompt")
     if (
-        kind not in ("report", "translate")
+        request.payload.get("projection") != "metrics-v1"
+        or kind != "report"
         or not isinstance(text, str)
         or not 0 < len(text) <= 60000
     ):
@@ -92,6 +93,7 @@ def report(request):
     except ValueError:
         raise ApiError("Нужен идентификатор операции.")
     kit = configured_kit()
+    prompt = report_prompt(text)
     job = reserve(org, actor, kit, kind, operation)
     try:
         result = billing.invoke(
@@ -99,7 +101,7 @@ def report(request):
             "text",
             kit.text_model(),
             "Верни только JSON для отчёта. Не добавляй персональные данные.",
-            Redactor({})(text),
+            prompt,
             None,
         )
     except Exception:

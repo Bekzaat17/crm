@@ -30,6 +30,7 @@ class ChannelAccount(models.Model):
     # Видимый идентификатор: имя бота или ID номера WhatsApp — не секрет.
     external_id = models.CharField(max_length=120)
     auto_reply = models.BooleanField(default=False)
+    recovery = models.JSONField(default=dict, blank=True)
     last_checked = models.DateTimeField(null=True)
     waha_slot = models.CharField(max_length=80, null=True, unique=True)
     credentials = models.TextField()
@@ -122,3 +123,23 @@ class ChatAlias(models.Model):
                 fields=["account", "address"], name="crm_unique_chat_alias"
             )
         ]
+
+
+class HistoryItem(models.Model):
+    """Временный зашифрованный буфер окна, полученного в обратном порядке."""
+
+    account = models.ForeignKey(
+        ChannelAccount, on_delete=models.CASCADE, related_name="history_items"
+    )
+    stamp = models.BigIntegerField()
+    outgoing = models.BooleanField()
+    key = models.CharField(max_length=64)
+    payload = models.TextField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account", "key"], name="crm_history_item_once"
+            )
+        ]
+        indexes = [models.Index(fields=["account", "stamp", "outgoing", "id"])]

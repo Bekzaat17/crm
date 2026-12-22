@@ -12,7 +12,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models, transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from crm.conversations import events
@@ -223,7 +223,7 @@ def receive_webhook(account, headers, body: bytes, transport=None) -> int:
 
 
 @transaction.atomic
-def accept(account, item: Inbound) -> bool:
+def accept(account, item: Inbound, *, recovered=False) -> bool:
     """Сохранить входящее сообщение; False — оно уже было принято."""
     account = ChannelAccount.objects.select_for_update().get(pk=account.pk)
     if not account.is_active:
@@ -264,17 +264,38 @@ def accept(account, item: Inbound) -> bool:
                     address=item.lid,
                     defaults={"conversation": conversation},
                 )
+        ids = {item.external_id}
+        if conversation:
+            # В сериализованном ID WAHA адрес может стать номером вместо LID.
+            direction, sep, rest = item.external_id.partition("_")
+            address, _, native = rest.partition("_")
+            if sep and native and direction in ("true", "false"):
+                addresses = set(
+                    ChatAlias.objects.filter(
+                        account=account, conversation=conversation
+                    ).values_list("address", flat=True)
+                )
+                addresses.add(conversation.external_id)
+                if item.phone:
+                    addresses.add(item.phone + "@s.whatsapp.net")
+                if address in addresses:
+                    ids.update(f"{direction}_{a}_{native}" for a in addresses)
         if Message.objects.filter(
-            conversation__account=account, external_id=item.external_id
+            conversation__account=account, external_id__in=ids
         ).exists():
             return False
     if item.outgoing and (
         conversation is None
-        or conversation.messages.filter(external_id=item.external_id).exists()
+        or (
+            conversation
+            and conversation.messages.filter(external_id=item.external_id).exists()
+        )
     ):
         return False
     if conversation is None:
         conversation = _open_conversation(account, kit, item)
+        if recovered and item.sent_at and item.sent_at < conversation.lead.created_at:
+            Lead.objects.filter(pk=conversation.lead_id).update(created_at=item.sent_at)
         if item.lid:
             ChatAlias.objects.create(
                 account=account, address=item.lid, conversation=conversation
@@ -293,9 +314,10 @@ def accept(account, item: Inbound) -> bool:
             has_attachment=item.has_attachment,
         ),
     )
-    account.last_event_at = timezone.now()
-    account.last_error = ""
-    account.save(update_fields=["last_event_at", "last_error"])
+    if not recovered:
+        account.last_event_at = timezone.now()
+        account.last_error = ""
+        account.save(update_fields=["last_event_at", "last_error"])
     if not created:
         return False
     lead = Lead.objects.select_for_update().get(pk=conversation.lead_id)
@@ -306,6 +328,23 @@ def accept(account, item: Inbound) -> bool:
     )
     if current_id != lead.pk:
         lead = Lead.objects.select_for_update().get(pk=current_id)
+    if account.provider == "waha":
+        from .recovery import update_waiting
+
+        if (
+            recovered
+            or item.outgoing
+            or Message.objects.filter(
+                conversation__lead=lead, sent_at__gte=item.sent_at, direction="out"
+            )
+            .filter(
+                Q(delivery__isnull=True)
+                | Q(delivery__status="sent", delivery__automatic_for=None)
+            )
+            .exists()
+        ):
+            update_waiting(lead, conversation, item)
+            return True
     if item.outgoing:
         Conversation.objects.filter(pk=conversation.pk).update(auto_paused=True)
         if not lead.awaiting_reply_since or item.sent_at >= lead.awaiting_reply_since:

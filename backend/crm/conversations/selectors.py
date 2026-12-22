@@ -1,8 +1,27 @@
-from django.db.models import Count, Max, Prefetch, Q
+from django.db.models import Case, Count, F, Max, Prefetch, Q, When
+from django.db.models.functions import Coalesce
 
 from crm.sales.selectors import filtered_leads, find_lead
 
 from .models import Conversation, ImportBatch, Message
+
+
+def ordered_messages(query):
+    return (
+        query.select_related("delivery")
+        .annotate(
+            history_time=Case(
+                When(
+                    conversation__account__provider="waha",
+                    then=Coalesce("sent_at", "created_at"),
+                ),
+                default=F("created_at"),
+            )
+        )
+        .order_by(
+            "-batch__created_at", "-position", "-history_time", "-created_at", "-pk"
+        )
+    )
 
 
 def lead_conversations(member, lead_id):
@@ -18,9 +37,7 @@ def lead_conversations(member, lead_id):
             Prefetch(
                 "messages",
                 # Импорт — по порядку фрагментов; сообщения каналов — по времени.
-                queryset=Message.objects.select_related("delivery").order_by(
-                    "-batch__created_at", "-position", "-created_at", "-pk"
-                )[:200],
+                queryset=ordered_messages(Message.objects.all())[:200],
                 to_attr="recent_messages",
             ),
             Prefetch(

@@ -10,7 +10,7 @@ from crm.assistant.models import (
     UsageAttempt,
 )
 from crm.automation.models import Scenario, ScenarioRun
-from crm.channels.models import ChannelAccount, ChannelDelivery, ChatAlias
+from crm.channels.models import ChannelAccount, ChannelDelivery, ChatAlias, HistoryItem
 from crm.conversations.models import (
     Conversation,
     ExtensionToken,
@@ -63,6 +63,7 @@ __all__ = [
     "AssistantRun",
     "AssistantSettings",
     "ChatAlias",
+    "HistoryItem",
     "ChannelAccount",
     "ChannelDelivery",
     "Conversation",

@@ -7,6 +7,29 @@ import { useMutation } from "@/lib/use-mutation";
 import type { ChannelAccount } from "@/lib/types";
 import { ErrorAlert } from "@/components/ui/feedback";
 
+function HistoryStatus({ account }: { account: ChannelAccount }) {
+  const state = account.recovery || {};
+  const when = (stamp: number) =>
+    new Date(stamp * 1000).toLocaleString("ru-KZ", { timeZone: "Asia/Almaty" });
+  return (
+    <div className="small">
+      <p>
+        {state.through
+          ? "Историю проверили по " + when(state.through) + " (Алматы)"
+          : "Ожидаем первую сверку истории"}{" "}
+        · Восстановлено сообщений {state.restored || 0}
+      </p>
+      {state.start && (
+        <p>
+          {state.applying ? "Сохраняем сообщения" : "Проверяем историю"} с{" "}
+          {when(state.start)}
+        </p>
+      )}
+      {state.error && <p className="danger-text">{state.error}</p>}
+      {state.review && <p className="danger-text">{state.review}</p>}
+    </div>
+  );
+}
 type Session = {
   id: string;
   state: string;
@@ -87,6 +110,7 @@ export function WhatsAppPairing({ root, branches, accounts, reload }: Props) {
             {account.name} ·{" "}
             {account.is_active ? "Подключён" : "Требуется подключение"}
           </strong>
+          {account.external_id && <HistoryStatus account={account} />}
           {account.is_active && (
             <label className="confirmation-check">
               <input

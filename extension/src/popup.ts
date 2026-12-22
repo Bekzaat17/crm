@@ -171,7 +171,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     return;
   }
   void client
-    .workspace(ref(chat), card.lead.id)
+    .workspace(ref(chat), card.lead.id, { server_chat: card.server_chat })
     .then((result) => {
       if (active === chat && shown === card && !panel.inert && !changed) {
         if (
@@ -209,6 +209,7 @@ function cardView(chat: Chat, card: Card) {
                 : "";
       const restore = drafts(key);
       const updated = await client.workspace(ref(chat), card.lead.id, {
+        server_chat: card.server_chat,
         ...data,
         action,
         version: card.lead.version,
@@ -231,7 +232,9 @@ function cardView(chat: Chat, card: Card) {
     try {
       const now = await current();
       if (active !== chat || shown !== card || !same(chat, now)) return;
-      const updated = await client.workspace(ref(chat), card.lead.id);
+      const updated = await client.workspace(ref(chat), card.lead.id, {
+        server_chat: card.server_chat,
+      });
       if (active !== chat || shown !== card) return;
       card.assistant = updated.assistant;
       const box = panel.querySelector<HTMLElement>("#assistant");
@@ -243,6 +246,10 @@ function cardView(chat: Chat, card: Card) {
     }
   }
   if (pending()) window.setTimeout(refreshAssistant, 3000);
+  if (card.server_chat) {
+    panel.append(el("p", "Историю синхронизирует CRM через WhatsApp по QR."));
+    return;
+  }
   panel.append(
     details(
       "Синхронизация включена",
@@ -278,6 +285,36 @@ function cardView(chat: Chat, card: Card) {
 }
 async function display(chat: Chat, state: ChatStatus) {
   if (active !== chat) return;
+  if (state.server) {
+    shown = undefined;
+    heading(chat);
+    status();
+    const lead = state.lead;
+    if (!lead) {
+      panel.append(
+        el(
+          "p",
+          "WhatsApp подключён по QR. Дождитесь синхронизации или откройте нужный диалог в CRM.",
+        ),
+      );
+      return;
+    }
+    panel.append(
+      el("p", state.channel || "WhatsApp CRM"),
+      button(
+        "Открыть карточку · " + lead.title,
+        () =>
+          void guard(chat, async () => {
+            const data = await client.workspace(ref(chat), lead.id, {
+              server_chat: state.conversation_id,
+            });
+            if (active === chat) cardView(chat, data);
+          }),
+        "primary",
+      ),
+    );
+    return;
+  }
   if (state.tracked && state.lead) {
     const data = await client.workspace(ref(chat), state.lead.id);
     if (chat === active) {

@@ -278,3 +278,159 @@ class WhatsAppTests(SalesFixtures):
             with patch.object(Client, "send") as send:
                 worker.deliver_one()
                 send.assert_not_called()
+
+    def history_fixture(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from crm.channels.pairing import sync_state
+
+        ChannelAccount.objects.update(created_at=timezone.now() - timedelta(hours=2))
+        _, self.account = sync_state(self.account, "WORKING", "77000000001")
+        self.info = dict(LIVE, config={"noweb": {"store": {"enabled": True}}})
+        self.base = int(time.time()) - 300
+
+    def history_message(self, i, **fields):
+        return {
+            "timestamp": self.base + i,
+            "id": f"x{i}",
+            "from": CHAT,
+            "fromMe": False,
+            "body": "Здравствуйте",
+            **fields,
+        }
+
+    def replay(self, rows):
+        from crm.channels.recovery import recover
+
+        with (
+            patch.object(Client, "session", return_value=self.info),
+            patch.object(
+                Client, "history", side_effect=lambda a, b, o, n: rows[o : o + n]
+            ),
+        ):
+            recover(self.account)
+        self.account.refresh_from_db()
+
+    def test_recovery_interrupted_then_live_duplicate(self):
+        from crm.channels.models import ChannelDelivery, HistoryItem
+        from crm.channels.recovery import recover
+        from crm.conversations.models import Message
+
+        self.history_fixture()
+        rows = [self.history_message(i) for i in reversed(range(53))]
+        with (
+            patch.object(Client, "session", return_value=self.info),
+            patch.object(
+                Client, "history", side_effect=[rows[:50], ApiError("offline", 502)]
+            ),
+        ):
+            recover(self.account)
+        self.account.refresh_from_db()
+        self.assertEqual(self.account.recovery["offset"], 50)
+        self.assertNotIn("through", self.account.recovery)
+        self.assertNotIn("Здравствуйте", HistoryItem.objects.first().payload)
+        self.assertEqual(
+            self.event(id="x52", timestamp=self.base + 52).json()["accepted"], 1
+        )
+        self.account.recovery.pop("retry")
+        self.account.save(update_fields=["recovery"])
+        self.replay(rows)
+        self.replay(rows)
+        self.assertEqual(Message.objects.count(), 53)
+        self.assertEqual(Conversation.objects.count(), 1)
+        self.assertEqual(self.account.recovery["restored"], 52)
+        self.assertFalse(HistoryItem.objects.exists())
+        self.assertFalse(ChannelDelivery.objects.exists())
+        self.assertEqual(
+            int(Conversation.objects.get().lead.awaiting_reply_since.timestamp()),
+            self.base,
+        )
+
+    def test_recovery_phone_reply_new_chat_and_alias(self):
+        from crm.conversations.models import Message
+
+        self.history_fixture()
+        lid = "123456789@lid"
+        first = self.history_message(1, id="false_" + lid + "_abc", **{"from": lid})
+        second = self.history_message(
+            1,
+            id="false_" + CHAT + "_abc",
+            _data={"key": {"remoteJid": lid, "remoteJidAlt": CHAT}},
+        )
+        self.replay(
+            [
+                self.history_message(4, fromMe=True),
+                self.history_message(3, body="", hasMedia=True),
+                second,
+                first,
+            ]
+        )
+        chat = Conversation.objects.get()
+        self.assertIsNone(chat.lead.awaiting_reply_since)
+        self.assertEqual(chat.external_id, CHAT)
+        self.assertEqual(Message.objects.count(), 3)
+        self.assertTrue(chat.messages.filter(has_attachment=True).exists())
+        self.replay(
+            [
+                self.history_message(6),
+                self.history_message(5, **{"from": "123456789@g.us"}),
+            ]
+        )
+        chat.lead.refresh_from_db()
+        self.assertEqual(int(chat.lead.awaiting_reply_since.timestamp()), self.base + 6)
+        self.assertEqual(Conversation.objects.count(), 1)
+
+    def test_recovery_wrong_session_and_missing_store(self):
+        from crm.channels.recovery import recover
+
+        self.history_fixture()
+        with (
+            patch.object(
+                Client,
+                "session",
+                side_effect=[self.info, dict(self.info, me={"id": CHAT})],
+            ),
+            patch.object(Client, "history", return_value=[self.history_message(1)]),
+        ):
+            recover(self.account)
+        self.account.refresh_from_db()
+        self.assertNotIn("through", self.account.recovery)
+        self.assertFalse(self.account.history_items.exists())
+        self.account.recovery = {}
+        self.account.save(update_fields=["recovery"])
+        self.info = LIVE
+        self.replay([])
+        self.assertIn("выключено", self.account.recovery["error"])
+        self.assertTrue(self.account.is_active)
+
+    def test_recovery_lease_and_reconnect(self):
+        from crm.channels import pairing, recovery
+
+        self.history_fixture()
+        self.replay([self.history_message(1)])
+        self.assertTrue(recovery.claim(self.account))
+        self.assertIsNone(recovery.claim(self.account))
+        with patch.object(Client, "remove"):
+            pairing.disconnect(self.owner, self.account)
+        new = pairing.reserve(
+            self.owner, self.org.pk, {"branch_id": str(self.branch.pk)}
+        )
+        _, self.account = pairing.sync_state(new, "WORKING", "77000000001")
+        self.replay([self.history_message(2), self.history_message(1)])
+        self.assertEqual(Conversation.objects.get().messages.count(), 2)
+        self.assertEqual(self.account.recovery["restored"], 2)
+
+    def test_delayed_history_after_outage(self):
+        self.history_fixture()
+        self.replay([])
+        state = self.account.recovery
+        self.assertIn("repeat_at", state)
+        delayed = self.history_message(0, timestamp=self.base - 3000)
+        with patch(
+            "crm.channels.recovery.time.time", return_value=state["repeat_at"] + 10
+        ):
+            self.replay([delayed])
+        self.assertEqual(Conversation.objects.get().messages.count(), 1)
+        self.assertNotIn("repeat_at", self.account.recovery)
