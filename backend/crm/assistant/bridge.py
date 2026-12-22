@@ -15,10 +15,10 @@ from crm.core.http import endpoint
 from crm.core.outbox import take_lease
 from crm.organizations.models import Membership
 
-from . import billing, credits
+from . import billing, credits, router
 from .models import AssistantRun
 from .reports import report_prompt
-from .services import Availability, configured_kit
+from .services import Availability, settings_for
 from .worker import queue
 
 
@@ -53,6 +53,14 @@ def identity(request):
 @transaction.atomic
 def reserve(org, actor, kit, kind, operation):
     cfg = credits.lock_account(org)
+    selected = router.resolve(cfg, kind)
+    if (
+        not selected
+        or not kit
+        or kit.profile != selected.profile
+        or router.fingerprint(kit) != router.fingerprint(selected)
+    ):
+        raise ApiError("Профиль отчётов изменён.", 409)
     Availability(kit, cfg).require(kind)
     if (
         kit.name != "openai"
@@ -92,7 +100,7 @@ def report(request):
         operation = uuid5(org, str(UUID(str(request.payload.get("operation")))))
     except ValueError:
         raise ApiError("Нужен идентификатор операции.")
-    kit = configured_kit()
+    kit = router.resolve(settings_for(org), kind)
     prompt = report_prompt(text)
     job = reserve(org, actor, kit, kind, operation)
     try:

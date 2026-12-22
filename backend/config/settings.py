@@ -173,3 +173,8 @@ WAHA_CALLBACK = os.getenv("CRM_WAHA_CALLBACK", FRONTEND_URL).rstrip("/")
 # Денежные лимиты задаются оператором и не редактируются компаниями.
 AI_POLICY = os.getenv("CRM_AI_POLICY", "{}")
 AI_BRIDGE_KEYS = os.getenv("CRM_AI_BRIDGE_KEYS", "{}")
+
+RAG_PGVECTOR = os.getenv("CRM_RAG_PGVECTOR", "0") == "1"
+RAG_MODEL_DIR = Path(os.getenv("CRM_RAG_MODEL_DIR", BASE_DIR.parent / ".local" / "e5"))
+AI_COMMERCIAL = os.getenv("CRM_AI_COMMERCIAL", "0" if DEBUG else "1") != "0"
+AI_PROFILES = os.getenv("CRM_AI_PROFILES", "{}")

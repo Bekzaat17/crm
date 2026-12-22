@@ -23,7 +23,11 @@ const ERRORS: Record<string, string> = {
   rate_limited: "Сервис ИИ перегружен. Попробуйте позже.",
   too_long: "История слишком длинная для разбора.",
   invalid_json: "Модель вернула неполный ответ.",
-  unavailable: "Помощник выключен в настройках компании.",
+  unavailable:
+    "Запрос недоступен. Проверьте актуальность карточки, настройки и лимиты.",
+  wait_expired:
+    "Истекло время ожидания. Проверьте журнал расходов перед новым запросом.",
+  reconciliation: "Расход уточняется. Не повторяйте запрос до сверки.",
   transcription_unavailable: "Распознавание звонков не настроено.",
   empty_transcript: "Не удалось распознать речь в записи.",
   attempts_exhausted: "Не получилось после нескольких попыток.",
@@ -109,6 +113,17 @@ function Result({
     <div className="assistant-result">
       <ErrorAlert message={error} />
       {result.summary && <p>{result.summary}</p>}
+      {result.search_mode === "fallback" && (
+        <p className="small muted">
+          Справка подобрана только по словам. Проверьте условия вручную.
+        </p>
+      )}
+      {result.sources?.length ? (
+        <p className="small muted">
+          Материалы центра · {result.sources.join(", ")}
+        </p>
+      ) : null}
+      {!run.undone && result.automatic?.map((item) => <p key={item}>{item}</p>)}
       {result.next_step && (
         <p>
           <strong>Следующий шаг:</strong> {result.next_step}
@@ -121,6 +136,29 @@ function Result({
           ))}
         </ul>
       )}
+      {run.applied &&
+        !run.undone &&
+        run.applied_version === lead.version &&
+        proposed
+          .filter((s) => run.remaining?.includes(s.field))
+          .map((s) => (
+            <button
+              type="button"
+              className="text-button"
+              key={s.field}
+              disabled={busy}
+              onClick={() =>
+                void apply(() =>
+                  api(`${root}/leads/${lead.id}/assistant/${run.id}/apply`, {
+                    version: lead.version,
+                    fields: [s.field],
+                  }),
+                )
+              }
+            >
+              Подтвердить · {s.label}
+            </button>
+          ))}
       {run.applied ? (
         run.undone ? (
           <p>Изменения отменены</p>
@@ -131,7 +169,7 @@ function Result({
             onClick={() =>
               void apply(() =>
                 api(`${root}/leads/${lead.id}/assistant/${run.id}/apply`, {
-                  version: lead.version,
+                  version: run.applied_version ?? lead.version,
                   undo: true,
                 }),
               )
@@ -227,7 +265,11 @@ export function LeadAssistant({
       runs.reload();
       info.reload();
     },
-    working ? 4000 : null,
+    working
+      ? 4000
+      : info.data?.features.background && info.data.can_analyze
+        ? 30000
+        : null,
   );
   if (!info.data?.configured) return null;
   const settings = info.data;
@@ -258,7 +300,7 @@ export function LeadAssistant({
             Доступно {settings.budget.balance} кр. · Мой расход за месяц{" "}
             {settings.budget.used.employee} из {settings.budget.limits.employee}
           </p>
-          {settings.external && settings.can_analyze_calls && (
+          {settings.call_metered && settings.can_analyze_calls && (
             <p className="small muted">
               Аудио передаётся внешнему сервису целиком. Загружайте запись
               только при наличии разрешения.
@@ -313,7 +355,7 @@ export function LeadAssistant({
                   onClick={() => fileInput.current?.click()}
                 >
                   Разобрать запись звонка ·{" "}
-                  {settings.external
+                  {settings.call_metered
                     ? "по длительности"
                     : settings.budget.prices.call + " кр."}
                 </button>
@@ -329,7 +371,7 @@ export function LeadAssistant({
                     const form = new FormData();
                     form.append("audio", file);
                     void request.run(async () => {
-                      if (settings.external) {
+                      if (settings.call_metered) {
                         form.append("quote", "1");
                         const quote = await upload<{
                           credits: number;
@@ -361,7 +403,13 @@ export function LeadAssistant({
       {latest &&
         (working ? (
           <p className="small muted" role="status">
-            ИИ разбирает {latest.kind === "call" ? "звонок" : "историю"}…
+            {latest.status === "retry" && latest.error === "capacity"
+              ? "Ждём свободную модель. Повторный запрос не нужен."
+              : latest.status === "retry" && latest.error === "reconciliation"
+                ? "Ждём сверку расходов. Кредиты зарезервированы."
+                : latest.kind === "call"
+                  ? "ИИ разбирает звонок…"
+                  : "ИИ разбирает историю…"}
           </p>
         ) : latest.status === "failed" ? (
           <p className="small danger-text">

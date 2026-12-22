@@ -68,6 +68,9 @@ export type AgentRun = {
     summary?: string;
     next_step?: string;
     draft?: string;
+    sources?: string[];
+    search_mode?: string;
+    automatic?: string[];
     handoff?: boolean;
   };
 };

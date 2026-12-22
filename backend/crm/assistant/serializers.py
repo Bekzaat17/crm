@@ -1,4 +1,4 @@
-from . import billing, credits
+from . import billing, credits, router
 from .models import CreditEntry
 
 
@@ -8,15 +8,14 @@ def budget_data(org, user_id, settings, history=False):
     from crm.core.errors import ApiError
 
     from .billing import price
-    from .services import configured_kit
 
     state["prices"] = {}
-    kit = configured_kit()
+
     for kind in credits.TARIFFS:
         try:
-            state["prices"][kind] = price(kit, kind, 60 if kind == "call" else 0)[
-                "credits"
-            ]
+            state["prices"][kind] = price(
+                router.resolve(settings, kind), kind, 60 if kind == "call" else 0
+            )["credits"]
         except ApiError:
             state["prices"][kind] = None
     if history:
@@ -44,7 +43,15 @@ def run_data(run):
         "id": str(run.id),
         "credits": run.credits,
         "source_version": run.source_version,
+        "applied_version": run.applied.get("version"),
         "applied": bool(run.applied),
+        "remaining": [
+            k
+            for k in ("readiness", "addiction", "urgent")
+            if run.result.get(k) and k not in run.applied.get("before", {})
+        ]
+        if run.kind == "background" and run.applied and not run.applied.get("undone")
+        else [],
         "undone": bool(run.applied.get("undone")),
         "kind": run.kind,
         "kind_label": run.get_kind_display(),
@@ -59,20 +66,26 @@ def run_data(run):
 
 
 def availability_data(available):
-    kit, settings = available.kit, available.settings
+    settings = available.settings
+    by_kind = {kind: available.for_kind(kind) for kind in router.KINDS}
+    calls = by_kind["call"]
+    active = [a.kit for a in by_kind.values() if a.kit]
     return {
-        "configured": kit is not None,
-        "provider": kit.label if kit else "",
-        "external": bool(kit and kit.external),
-        "transcription": bool(kit and kit.transcriber()),
+        "configured": bool(active),
+        "provider": ", ".join(dict.fromkeys(k.label for k in active)),
+        "external": any(k.external for k in active),
+        "call_metered": bool(calls.kit and calls.kit.metered),
+        "transcription": bool(calls.kit and calls.kit.transcriber()),
         "features": settings.features,
         "feature_limits": settings.feature_limits,
-        "allowed": sorted(k for k in billing.FEATURES if available.permitted(k)),
+        "allowed": sorted(
+            k for k in billing.FEATURES if by_kind.get(k, available).permitted(k)
+        ),
         "enabled": settings.enabled,
         "consultant_enabled": settings.consultant_enabled,
-        "can_draft": available.drafts,
+        "can_draft": by_kind["draft"].drafts,
         "allow_external": settings.allow_external,
         "can_analyze": available.analysis,
-        "can_analyze_calls": available.calls,
+        "can_analyze_calls": calls.calls,
         "version": settings.version,
     }

@@ -30,25 +30,33 @@ def contacted_stage(lead):
 
 def _confirm(actor, org, lead, run, data):
     from .billing import grants
-    from .services import configured_kit, context_stamp, settings_for
+    from .router import resolve
+    from .services import context_stamp, settings_for
 
     cfg = settings_for(org)
-    kit = configured_kit()
+    kit = resolve(cfg, run.kind)
     if data.get("fields") and (
         not cfg.features.get("fill", not (kit and kit.external))
         or "fill" not in grants(org, kit)
     ):
         raise ApiError("Заполнение полей отключено.", 409)
     if (
-        run.applied
-        or lead.version != run.source_version
+        run.applied.get("undone")
+        or (
+            run.applied
+            and (run.kind != "background" or data.get("task") or data.get("contacted"))
+        )
+        or lead.version != run.applied.get("version", run.source_version)
         or context_stamp(lead) != run.context_stamp
     ):
         raise ApiError("Разбор уже применён или устарел. Обновите карточку.", 409)
     fields = data.get("fields", [])
     allowed = ("readiness", "addiction", "urgent")
     if not isinstance(fields, list) or any(
-        key not in allowed or not run.result.get(key) for key in fields
+        key not in allowed
+        or key in run.applied.get("before", {})
+        or not run.result.get(key)
+        for key in fields
     ):
         raise ApiError("Проверьте выбранные поля.")
     changes = {key: run.result[key] for key in fields}
@@ -63,7 +71,11 @@ def _confirm(actor, org, lead, run, data):
         raise ApiError("Выберите изменение или задачу.")
     if changes:
         lead = update_lead(actor, org, lead.pk, dict(changes, version=lead.version))
-    record = {"version": lead.version, "before": before}
+    record = {
+        **run.applied,
+        "version": lead.version,
+        "before": {**run.applied.get("before", {}), **before},
+    }
     if data.get("task"):
         task = data["task"]
         if (
@@ -106,7 +118,10 @@ def apply(actor, org, lead_id, run_id, data):
     run = (
         lead.assistant_runs.select_for_update()
         .filter(
-            pk=run_id, organization_id=org, status="done", kind__in=("analysis", "call")
+            pk=run_id,
+            organization_id=org,
+            status="done",
+            kind__in=("analysis", "call", "background"),
         )
         .first()
     )

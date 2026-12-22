@@ -44,6 +44,7 @@ LABELS = {
     "scenario.created": "Добавлен сценарий",
     "scenario.updated": "Изменён сценарий",
     "scenario.deleted": "Удалён сценарий",
+    "assistant.routing": "Изменены модели и ограничения ИИ платформой",
     "assistant.updated": "Изменены настройки ИИ-помощника",
 }
 

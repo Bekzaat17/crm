@@ -1,4 +1,5 @@
 "use client";
+import { AIRouter } from "./ai-router";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -115,6 +116,7 @@ export function PlatformCompanies() {
     companies.reload();
     session.reload();
   });
+  const [routing, setRouting] = useState<Company | null>(null);
   const [notice, setNotice] = useState("");
   const [inviting, setInviting] = useState<Company | null>(null);
 
@@ -230,6 +232,12 @@ export function PlatformCompanies() {
                       <td>{company.members}</td>
                       <td>{formatDateTime(company.created_at)}</td>
                       <td>
+                        <button
+                          className="text-button"
+                          onClick={() => setRouting(company)}
+                        >
+                          AI Router
+                        </button>
                         {own.has(company.id) && (
                           <Link
                             className="text-button"
@@ -247,6 +255,16 @@ export function PlatformCompanies() {
           </div>
         )}
       </div>
+      {routing && (
+        <AIRouter
+          company={routing}
+          onClose={() => setRouting(null)}
+          onDone={() => {
+            setNotice("Настройки ИИ сохранены · " + routing.name);
+            setRouting(null);
+          }}
+        />
+      )}
       {inviting && (
         <OwnerInviteDialog
           company={inviting}

@@ -3,6 +3,7 @@
 from django.db.models import F
 
 from crm.conversations.models import Message
+from crm.core.errors import ApiError
 from crm.sales.models import Lead
 
 from .redaction import Redactor
@@ -45,6 +46,10 @@ def _history(lead):
     ]
 
 
+def one_line(text):
+    return " ".join(text.splitlines())
+
+
 def _messages(lead, chat_id=None):
     messages = (
         Message.objects.filter(
@@ -58,13 +63,15 @@ def _messages(lead, chat_id=None):
         ]
     )
     return [
-        f"{'Клиент' if m.direction == Message.Direction.INCOMING else 'Центр'}: {m.text}"
+        f"{'Клиент' if m.direction == Message.Direction.INCOMING else 'Центр'}: {one_line(m.text)}"
         for m in reversed(list(messages))
     ]
 
 
-def _tail(lines, budget):
+def _tail(lines, budget, *, messages=False):
     """Последние строки в пределах budget символов: старые отбрасываются."""
+    if messages and lines and len(lines[-1]) + 1 > budget:
+        raise ApiError("Последнее сообщение слишком длинное. Ответьте лично.", 409)
     kept = []
     for line in reversed(lines):
         budget -= len(line) + 1
@@ -78,15 +85,20 @@ def lead_dossier(lead: Lead, transcript: str = "", *, chat_id=None, draft=False)
     """Текст для модели. Профиль и расшифровка целиком; история и переписка
     при превышении объёма теряют самые старые записи."""
     redact = redactor_for(lead)
-    transcript = transcript[: MAX_CHARS // 2]
+    transcript = one_line(transcript)
+    if len(transcript) > MAX_CHARS // 2:
+        raise ApiError("Расшифровка превышает лимит разбора.", 409)
     share = (MAX_CHARS - len(transcript)) // 2
     if draft:
-        lines = _tail(_messages(lead, chat_id), 8000)
+        lines = _tail(_messages(lead, chat_id), 8000, messages=True)
         return redact("\n".join(lines))
     sections = [
         ("Профиль обращения", _profile(lead)),
         ("История в CRM", _tail(_history(lead), share)),
-        ("Переписка в мессенджере", _tail(_messages(lead, chat_id), share)),
+        (
+            "Переписка в мессенджере",
+            _tail(_messages(lead, chat_id), share, messages=True),
+        ),
         ("Расшифровка звонка", [transcript] if transcript else []),
     ]
     text = "\n\n".join(

@@ -25,7 +25,7 @@ class Tariff:
 TARIFFS = {
     **{
         kind: Tariff("manager", 1)
-        for kind in ("quality", "summary", "report", "translate")
+        for kind in ("background", "quality", "summary", "report", "translate")
     },
     AssistantRun.Kind.ANALYSIS: Tariff("manager", 1),
     AssistantRun.Kind.CALL: Tariff("manager", 10),
@@ -81,6 +81,11 @@ def reserve(run, settings):
     if tariff.cost - used > settings.feature_limits.get(run.kind, 1000000):
         raise ApiError("Исчерпан лимит функции.", 409)
     state = snapshot(run.organization_id, run.requested_by_id, period)
+    from .router import check_limits
+
+    check_limits(
+        settings, run.kind, state["used"]["company"] + tariff.cost, tariff.cost - used
+    )
     if run.pricing.get("paid"):
         # Пробную часть считаем отдельно даже при смешанном остатке.
         funded = (
@@ -99,7 +104,9 @@ def reserve(run, settings):
             run__pricing__trial=False,
         ).aggregate(net=Sum("amount", default=0))["net"]
         trial = funded + paid_movements < tariff.cost
-        if trial and (run.kind == "call" or not run.pricing["trial_cap"]):
+        if trial and (
+            run.kind in ("call", "background") or not run.pricing["trial_cap"]
+        ):
             raise ApiError("Для этой функции нужен оплаченный пакет.", 409)
         run.pricing["trial"] = trial
         run.save(update_fields=["pricing"])

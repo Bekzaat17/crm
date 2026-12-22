@@ -84,7 +84,12 @@ function newTask(run: Run, blocked: boolean) {
     ),
   );
 }
-export function showAssistant(box: HTMLElement, card: Card, run: Run) {
+export function showAssistant(
+  box: HTMLElement,
+  card: Card,
+  run: Run,
+  verify: (id: string) => Promise<boolean>,
+) {
   const previous = box.querySelector("textarea");
   box.replaceChildren();
   box.hidden = !Object.keys(card.assistant || {}).length;
@@ -112,6 +117,13 @@ export function showAssistant(box: HTMLElement, card: Card, run: Run) {
         el("p", "Ошибка запроса. Проверьте списание в CRM.", "warning"),
       );
     if (job?.status !== "done") continue;
+    for (const item of job.result.automatic ?? []) box.append(el("p", item));
+    if (job.result.search_mode === "fallback")
+      box.append(el("small", "Поиск по словам. Проверьте условия вручную."));
+    if (job.result.sources?.length)
+      box.append(
+        el("p", "Материалы центра · " + job.result.sources.join(", ")),
+      );
     if (job.result.summary) box.append(el("p", job.result.summary));
     if (job.result.next_step) box.append(el("strong", job.result.next_step));
     if (job.result.handoff)
@@ -128,6 +140,13 @@ export function showAssistant(box: HTMLElement, card: Card, run: Run) {
       draft.rows = 5;
       draft.setAttribute("aria-label", "Черновик ответа");
       const copy = button("Скопировать ответ", async () => {
+        if (!(await verify(job.id).catch(() => false))) {
+          draft.value = "";
+          draft.disabled = true;
+          copy.disabled = true;
+          copy.textContent = "Обновите чат и проверьте актуальность ответа";
+          return;
+        }
         try {
           await navigator.clipboard.writeText(draft.value);
           copy.textContent = "Скопировано";
@@ -151,6 +170,7 @@ export function renderCard(
   card: Card,
   options: Options,
   run: Run,
+  verify: (id: string) => Promise<boolean>,
 ) {
   const l = card.lead;
   const info = el("section");
@@ -288,7 +308,7 @@ export function renderCard(
   const ai = el("section");
   ai.id = "assistant";
   root.append(ai);
-  showAssistant(ai, card, run);
+  showAssistant(ai, card, run, verify);
   const actions = el("section");
   actions.append(
     details(

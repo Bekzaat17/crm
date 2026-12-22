@@ -279,6 +279,55 @@ class WhatsAppTests(SalesFixtures):
                 worker.deliver_one()
                 send.assert_not_called()
 
+    @override_settings(CRM_AI={"provider": "ollama", "model": "test-model"})
+    @patch.object(Client, "session", return_value=LIVE)
+    def test_live_assistant_after_manager_reply(self, session):
+        from django.utils import timezone
+
+        from crm.assistant.models import AssistantRun, AssistantSettings, ReviewRequest
+        from crm.assistant.worker import process_all
+        from crm.tests.test_assistant import ANSWER, FakeKit, FakeModel
+
+        AssistantSettings.objects.create(
+            organization=self.org,
+            enabled=True,
+            features=dict(background=True, autofill=True, autotask=True),
+            feature_limits=dict(background=2),
+        )
+        self.history_fixture()
+        self.replay([self.history_message(1, body="История")])
+        self.assertFalse(ReviewRequest.objects.exists())
+        chat = Conversation.objects.get()
+        self.assertEqual(
+            self.post(
+                self.url(f"conversations/{chat.pk}/reply"),
+                {"text": "Что вас интересует?"},
+            ).status_code,
+            201,
+        )
+        with patch.object(Client, "request", return_value={"id": "sent"}):
+            self.assertTrue(worker.deliver_one())
+        chat.refresh_from_db()
+        self.assertTrue(chat.auto_paused)
+        for _ in range(2):
+            self.event(
+                id="new1",
+                timestamp=int(time.time()) + 2,
+                body="У меня алкогольная зависимость. Я согласен на лечение.",
+            )
+        self.assertEqual(ReviewRequest.objects.update(due=timezone.now()), 1)
+        model = FakeModel(
+            dict(ANSWER, urgent=False, readiness="agrees", addiction="alcohol")
+        )
+        process_all(FakeKit(model))
+        self.assertEqual(len(model.prompts), 1)
+        run = AssistantRun.objects.get()
+        self.assertEqual(
+            (run.lead.addiction, run.lead.readiness), ("alcohol", "agrees")
+        )
+        self.assertEqual(run.lead.follow_up_tasks.count(), 1)
+        self.assertEqual(chat.messages.filter(direction="out").count(), 1)
+
     def history_fixture(self):
         from datetime import timedelta
 

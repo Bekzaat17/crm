@@ -220,7 +220,19 @@ function cardView(chat: Chat, card: Card) {
       else await sync(chat);
       status(text);
     });
-  renderCard(panel, card, options, execute);
+  async function verify(id: string) {
+    if (active !== chat || shown !== card || !same(chat, await current()))
+      return false;
+    const latest = await client.workspace(ref(chat), card.lead.id, {
+      server_chat: card.server_chat,
+    });
+    return (
+      active === chat &&
+      shown === card &&
+      latest.assistant?.draft?.run?.id === id
+    );
+  }
+  renderCard(panel, card, options, execute, verify);
   const pending = () =>
     Object.values(card.assistant || {}).some(
       (agent) =>
@@ -238,7 +250,7 @@ function cardView(chat: Chat, card: Card) {
       if (active !== chat || shown !== card) return;
       card.assistant = updated.assistant;
       const box = panel.querySelector<HTMLElement>("#assistant");
-      if (box) showAssistant(box, card, execute);
+      if (box) showAssistant(box, card, execute, verify);
       if (pending()) window.setTimeout(refreshAssistant, 6000);
       else status();
     } catch (error) {

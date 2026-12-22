@@ -52,6 +52,12 @@ class ProviderKit(ABC):
 
     def __init__(self, config: AssistantConfig):
         self.config = config
+        self.profile = "system"
+        self.managed = False
+
+    @property
+    def metered(self):
+        return self.managed or self.external
 
     @abstractmethod
     def text_model(self) -> TextModel: ...

@@ -35,6 +35,8 @@ class Command(BaseCommand):
                     "operation",
                     "day",
                     "stage",
+                    "profile",
+                    "account",
                     "model",
                     "request",
                     "input",
@@ -57,6 +59,8 @@ class Command(BaseCommand):
                         row.run_id,
                         row.day,
                         row.stage,
+                        row.profile,
+                        row.account,
                         row.model,
                         row.request_id,
                         row.input_tokens,
@@ -116,13 +120,15 @@ class Command(BaseCommand):
                 raise CommandError("Для подтверждённого расхода нужен --request-id.")
             if len(request_id) > 200 or (
                 request_id
-                and UsageAttempt.objects.exclude(pk=row.pk)
+                and UsageAttempt.objects.filter(account=row.account)
+                .exclude(pk=row.pk)
                 .filter(request_id=request_id)
                 .exists()
             ):
                 raise CommandError("Проверьте уникальность идентификатора провайдера.")
             if any(x["evidence"] == evidence for x in row.corrections):
                 raise CommandError("Документ уже использован в этой операции.")
+            previous_unknown = row.state == "unknown"
             row.corrections.append(
                 dict(
                     previous=row.cost,
@@ -161,6 +167,8 @@ class Command(BaseCommand):
                         agent=hold.agent,
                         amount=taken - expected,
                     )
+            if previous_unknown and row.bounded and cost <= row.ceiling:
+                return
             cfg.review_days = sorted(set(cfg.review_days + [row.day.isoformat()]))
             cfg.stopped = True
             cfg.save()

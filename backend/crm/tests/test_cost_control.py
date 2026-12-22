@@ -86,6 +86,49 @@ class Costs(AssistantFixtures):
             {"credits": 5, "operation": operation or str(uuid.uuid4())},
         )
 
+    def test_background_meter(self):
+        from crm.tests.test_auto_assistant import incoming
+
+        self.policy["organizations"][str(self.org.pk)].extend(
+            ["background", "knowledge"]
+        )
+        AssistantSettings.objects.update(
+            features={"background": True, "knowledge": True},
+            feature_limits={"background": 5},
+            knowledge=[dict(title="Зависимость", text="Материал центра", branch_id="")],
+        )
+        with self.settings(AI_POLICY=json.dumps(self.policy)):
+            incoming(self.lead_record)
+            worker.process_all(FakeKit(self.model))
+            row = UsageAttempt.objects.get()
+            self.assertEqual(row.cost, 437500)
+            self.assertEqual(row.run.kind, "background")
+            self.assertIn("Материал центра", self.model.prompts[0])
+            self.assertEqual(
+                list(row.run.entries.order_by("id").values_list("amount", flat=True)),
+                [-5, 0, 4],
+            )
+            incoming(self.lead())
+            worker.process_all(FakeKit(self.model))
+            self.assertEqual(len(self.model.prompts), 1)
+            self.assertEqual(AssistantRun.objects.count(), 1)
+
+    def test_background_trial_refused(self):
+        from crm.assistant.models import CreditEntry
+        from crm.tests.test_auto_assistant import incoming
+
+        CreditEntry.objects.filter(kind="fund").delete()
+        self.policy["trial_cap"] = 100000000
+        self.policy["organizations"][str(self.org.pk)].append("background")
+        AssistantSettings.objects.update(
+            features={"background": True}, feature_limits={"background": 20}
+        )
+        with self.settings(AI_POLICY=json.dumps(self.policy)):
+            incoming(self.lead_record)
+            worker.process_all(FakeKit(self.model))
+        self.assertFalse(self.model.prompts)
+        self.assertFalse(AssistantRun.objects.exists())
+
     def test_rotation(self):
         from crm.assistant.worker import queue
         from crm.core.outbox import rotate_companies
@@ -235,7 +278,12 @@ class Costs(AssistantFixtures):
         call_command(
             "ai_control", "resolve", attempt=row.pk, cost=0, evidence="invoice-zero"
         )
-        self.assertEqual(credits.snapshot(self.org.pk, self.owner.pk)["balance"], 1100)
+        waiting = AssistantRun.objects.get(status="retry")
+        self.assertEqual(waiting.last_error, "reconciliation")
+        self.assertEqual(
+            credits.snapshot(self.org.pk, self.owner.pk)["balance"],
+            1100 - waiting.credits,
+        )
 
     def test_zero_stop_and_price_change(self):
         for case in [
@@ -266,18 +314,69 @@ class Costs(AssistantFixtures):
                 call_command("ai_control", "resume")
                 self.assertFalse(self.model.prompts)
 
+    def test_speech_checkpoint_survives_restart(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from crm.assistant import billing
+
+        speech = FakeTranscriber()
+        kit = FakeKit(self.model, speech)
+        with patch("crm.assistant.audio.normalize", return_value=(b"normalized", 61)):
+            services.request_call_analysis(
+                self.owner,
+                self.org.pk,
+                self.lead_record.pk,
+                SimpleUploadedFile("call.wav", b"audio"),
+                operation=uuid.uuid4(),
+                quote=12,
+            )
+        begin = billing.begin
+
+        def busy(run, stage, model):
+            if stage == "text":
+                raise billing.Waiting()
+            return begin(run, stage, model)
+
+        with patch.object(billing, "begin", busy):
+            worker.process_one(kit)
+        job = AssistantRun.objects.get()
+        self.assertEqual(job.status, "retry")
+        self.assertTrue(job.checkpoint)
+        self.assertFalse(job.audio)
+        AssistantRun.objects.update(next_attempt_at=timezone.now())
+        worker.queue.claim()
+        AssistantRun.objects.update(lease_until=timezone.now() - timedelta(seconds=1))
+        worker.process_one(kit)
+        job.refresh_from_db()
+        self.assertEqual(job.status, "done", job.last_error)
+        self.assertEqual(len(speech.received), 1)
+        self.assertFalse(job.checkpoint)
+        self.assertEqual(job.usage.count(), 2)
+
     def test_paid_call_does_not_repeat_after_invalid_output(self):
         speech = FakeTranscriber()
         kit = FakeKit(self.model, speech)
         self.model.error = ProviderError("invalid_json", True)
         with patch("crm.assistant.audio.normalize", return_value=(b"normalized", 61)):
             self.assertEqual(self.upload().status_code, 409)
+            with self.assertRaises(ApiError):
+                services.request_call_analysis(
+                    self.owner,
+                    self.org.id,
+                    self.lead_record.id,
+                    SimpleUploadedFile("call.wav", b"audio"),
+                    operation=uuid.uuid4(),
+                )
+            self.assertFalse(UsageAttempt.objects.exists())
             services.request_call_analysis(
                 self.owner,
                 self.org.id,
                 self.lead_record.id,
                 SimpleUploadedFile("call.wav", b"audio"),
                 operation=uuid.uuid4(),
+                quote=12,
             )
         worker.process_all(kit)
         self.assertEqual(len(speech.received), 1)
@@ -293,7 +392,14 @@ class Costs(AssistantFixtures):
             dict(
                 kind="report",
                 operation=str(uuid.uuid4()),
-                prompt=json.dumps(dict(resident={"days_in_rehab":2},reports={},task_count=0,session_count=0)),
+                prompt=json.dumps(
+                    dict(
+                        resident={"days_in_rehab": 2},
+                        reports={},
+                        task_count=0,
+                        session_count=0,
+                    )
+                ),
                 projection="metrics-v1",
             )
         ).encode()

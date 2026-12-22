@@ -21,6 +21,7 @@ type Journal = {
     id: string;
     at: string;
     feature: string;
+    profile: string;
     actor: string;
     status: string;
     parts: {
@@ -147,7 +148,8 @@ export function UsageJournal() {
               style={{ overflowWrap: "anywhere" }}
             >
               <div className="section-title">
-                <strong>{row.feature}</strong>
+                <strong>{row.feature}</strong>{" "}
+                <span className="small muted">{row.profile}</span>
                 <span className="subtle-pill">{row.status}</span>
               </div>
               <span className="small muted">

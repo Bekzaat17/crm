@@ -170,24 +170,32 @@ def workspace(context, data):
     kinds = []
     if available.analysis:
         kinds.append("analysis")
-    if available.drafts and not warning and lead.contact_target != "none":
+    if (
+        available.for_kind("draft").drafts
+        and not warning
+        and lead.contact_target != "none"
+    ):
         kinds.append("draft")
     ai = {}
     for kind in kinds:
         latest = (
-            lead.assistant_runs.filter(kind=kind, chat=chat)
+            lead.assistant_runs.filter(
+                kind__in=["analysis", "background"] if kind == "analysis" else [kind],
+                chat=chat,
+            )
             .order_by("-created_at")
             .first()
         )
         try:
-            amount = price(available.kit, kind)["credits"]
+            amount = price(available.for_kind(kind).kit, kind)["credits"]
         except ApiError:
             continue
         if (
             latest
             and latest.status == "done"
             and (
-                lead.version != latest.source_version
+                latest.settings_version != available.settings.version
+                or lead.version != latest.applied.get("version", latest.source_version)
                 or assistant.context_stamp(lead) != latest.context_stamp
             )
         ):

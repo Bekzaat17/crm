@@ -77,9 +77,13 @@ function Draft({
 }) {
   const [id, setId] = useState("");
   const start = useMutation();
-  const result = useResource<{ status: string; text: string }>(
-    id ? path + "?run=" + id : null,
-  );
+  const result = useResource<{
+    status: string;
+    text: string;
+    sources?: string[];
+    search_mode?: string;
+    reason?: string;
+  }>(id ? path + "?run=" + id : null);
   const pending =
     !!id &&
     !result.error &&
@@ -104,18 +108,43 @@ function Draft({
         {pending ? "Готовим черновик…" : "Черновик ИИ · до " + price + " кр."}
       </button>
       <ErrorAlert message={start.error || result.error} />
+      {pending && result.data?.reason === "reconciliation" && (
+        <p>Ждём сверку расходов. Повторять запрос не нужно.</p>
+      )}
+      {result.data?.search_mode === "fallback" && (
+        <p className="small muted">
+          Справка подобрана по словам. Проверьте условия.
+        </p>
+      )}
       {!result.error &&
+        !start.error &&
         result.data?.status === "done" &&
         (result.data.text ? (
           <>
             <p>{result.data.text}</p>
+            {result.data.sources?.length ? (
+              <p className="small muted">
+                Материалы центра · {result.data.sources.join(", ")}
+              </p>
+            ) : null}
             <button
               className="text-button"
               type="button"
-              onClick={() => {
-                insert(result.data!.text);
-                setId("");
-              }}
+              disabled={start.busy}
+              onClick={() =>
+                void start.run(async () => {
+                  const fresh = await api<{ status: string; text: string }>(
+                    path + "?run=" + id,
+                  );
+                  if (
+                    fresh.status !== "done" ||
+                    fresh.text !== result.data?.text
+                  )
+                    throw new Error("Черновик изменился. Обновите чат.");
+                  insert(fresh.text);
+                  setId("");
+                })
+              }
             >
               Вставить и проверить
             </button>

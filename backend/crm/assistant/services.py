@@ -17,7 +17,7 @@ from crm.organizations.context import get_membership
 from crm.organizations.permissions import Perm
 from crm.sales.selectors import find_lead
 
-from . import billing, credits
+from . import billing, credits, router
 from .factory import AssistantConfig, ProviderKit, kit_for
 from .models import AssistantRun, AssistantSettings
 
@@ -47,6 +47,9 @@ def settings_for(company_id) -> AssistantSettings:
 class Availability:
     kit: ProviderKit | None
     settings: AssistantSettings
+
+    def for_kind(self, kind):
+        return Availability(router.resolve(self.settings, kind), self.settings)
 
     def permitted(self, kind):
         return kind in billing.grants(self.settings.organization_id, self.kit)
@@ -96,6 +99,14 @@ class Availability:
             enabled = self.settings.features.get(
                 kind, kind == "call" and self.settings.enabled and not self.kit.external
             )
+        if kind == "background" and not (
+            self.settings.enabled
+            and self.analysis
+            and self.settings.feature_limits.get("background", 0) > 0
+        ):
+            raise ApiError(
+                "Для авторазбора включите ассистента и задайте отдельный лимит.", 409
+            )
         if not enabled:
             raise ApiError("ИИ-помощник выключен в настройках компании.", 409)
         if self.kit.external and not self.settings.allow_external:
@@ -110,8 +121,9 @@ class Availability:
             raise ApiError("Распознавание звонков не настроено на сервере CRM.", 503)
 
 
-def availability(company_id) -> Availability:
-    return Availability(configured_kit(), settings_for(company_id))
+def availability(company_id, kind="analysis") -> Availability:
+    cfg = settings_for(company_id)
+    return Availability(router.resolve(cfg, kind), cfg)
 
 
 @transaction.atomic
@@ -147,8 +159,22 @@ def update_settings(actor, company_id, data):
             ):
                 raise ApiError("Проверьте лимиты функций.")
         setattr(current, field, {**getattr(current, field), **updates})
+    if "knowledge" in data:
+        from .knowledge import validate
+
+        current.knowledge = validate(company_id, data["knowledge"])
+    if (
+        current.features.get("background")
+        and current.enabled
+        and not current.feature_limits.get("background")
+    ):
+        raise ApiError("Укажите месячный лимит для авторазбора или отключите его.")
     current.version += 1
     current.save()
+    if "knowledge" in data or "features" in data:
+        from .semantic import publish
+
+        transaction.on_commit(lambda: publish(company_id, current.version), robust=True)
     audit.record(company_id, actor, "assistant.updated")
     return current
 
@@ -170,15 +196,16 @@ def confirm_quote(pricing, credits):
         raise ApiError("Подтвердите актуальную стоимость. Обновите страницу.", 409)
 
 
-def action_key(org, actor, kind, operation, quote, lead=None, chat=None, audio=None):
+def action_key(
+    org, actor, kind, operation, quote, lead=None, chat=None, audio=None, *, kit
+):
     """Сериализовано блокировкой счёта. Повтор возвращает исходное задание."""
     from uuid import UUID, uuid5
 
     from crm.core.crypto import decrypt
     from crm.core.tokens import digest
 
-    kit = configured_kit()
-    if not kit or not kit.external:
+    if not kit.metered and not operation:
         return {}, None
     try:
         key = uuid5(UUID(str(org)), f"action:{actor.pk}:{UUID(str(operation))}")
@@ -198,7 +225,8 @@ def _enqueue(actor, company_id, lead_id, kind, *, quote=None, operation=None, **
     member = get_membership(actor, company_id)
     lead = find_lead(member, lead_id, lock=True)
     settings = credits.lock_account(company_id)
-    Availability(configured_kit(), settings).require(kind)
+    kit = router.resolve(settings, kind)
+    Availability(kit, settings).require(kind)
     keys, existing = action_key(
         company_id,
         actor,
@@ -208,9 +236,17 @@ def _enqueue(actor, company_id, lead_id, kind, *, quote=None, operation=None, **
         lead.pk,
         fields.get("chat"),
         fields.get("audio"),
+        kit=kit,
     )
     if existing:
         return existing
+    if (
+        kind == "analysis"
+        and lead.assistant_runs.filter(
+            kind="background", status__in=ACTIVE, context_stamp=context_stamp(lead)
+        ).exists()
+    ):
+        raise ApiError("Авторазбор уже выполняется. Дождитесь результата.", 409)
     # Пока предыдущий разбор этого вида не завершён, новый не ставится:
     # повторное нажатие возвращает тот же разбор, а новую запись звонка
     # просим прислать позже, чтобы не потерять её молча.
@@ -223,10 +259,10 @@ def _enqueue(actor, company_id, lead_id, kind, *, quote=None, operation=None, **
         raise ApiError("Запрос уже обрабатывается.", 409)
     if pending:
         return pending
-    pricing = billing.price(configured_kit(), kind, fields.get("seconds", 0))
-    if kind != "call":
-        confirm_quote(pricing, quote)
+    pricing = billing.price(kit, kind, fields.get("seconds", 0))
+    confirm_quote(pricing, quote)
     run = AssistantRun.objects.create(
+        settings_version=settings.version,
         source_version=lead.version,
         credits=pricing["credits"],
         pricing=pricing,
@@ -267,9 +303,9 @@ def request_analysis(
 def summary(actor, org, quote=None, operation=None):
     get_membership(actor, org, Perm.MANAGE_AI)
     cfg = credits.lock_account(org)
-    kit = configured_kit()
+    kit = router.resolve(cfg, "summary")
     Availability(kit, cfg).require("summary")
-    keys, existing = action_key(org, actor, "summary", operation, quote)
+    keys, existing = action_key(org, actor, "summary", operation, quote, kit=kit)
     if existing:
         return existing
     pending = AssistantRun.objects.filter(
@@ -285,6 +321,7 @@ def summary(actor, org, quote=None, operation=None):
         organization_id=org,
         requested_by=actor,
         kind="summary",
+        settings_version=cfg.version,
         **keys,
         pricing=pricing,
         credits=pricing["credits"],
@@ -293,7 +330,7 @@ def summary(actor, org, quote=None, operation=None):
     return run
 
 
-def _audio(upload):
+def _audio(upload, kit):
     if upload is None:
         raise ApiError("Прикрепите запись звонка.")
     name = (upload.name or "call").rsplit("/", 1)[-1][:200]
@@ -303,8 +340,7 @@ def _audio(upload):
         raise ApiError("Запись больше 20 МБ. Сократите или сожмите её.", 413)
     content = upload.read()
     seconds = 0
-    kit = configured_kit()
-    if kit and kit.external:
+    if kit and kit.metered:
         from .audio import normalize
 
         content, seconds = normalize(content)
@@ -313,8 +349,10 @@ def _audio(upload):
 
 
 @transaction.atomic
-def request_call_analysis(actor, company_id, lead_id, upload, operation=None):
-    name, audio, seconds = _audio(upload)
+def request_call_analysis(
+    actor, company_id, lead_id, upload, operation=None, quote=None
+):
+    name, audio, seconds = _audio(upload, availability(company_id, "call").kit)
     return _enqueue(
         actor,
         company_id,
@@ -322,6 +360,7 @@ def request_call_analysis(actor, company_id, lead_id, upload, operation=None):
         AssistantRun.Kind.CALL,
         audio=audio,
         operation=operation,
+        quote=quote,
         audio_name=name,
         seconds=seconds,
     )

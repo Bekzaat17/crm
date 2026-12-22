@@ -5,3 +5,10 @@ gunicorn>=23,<24
 cryptography>=46,<49
 pywebpush>=2.5,<3
 imageio-ffmpeg==0.6.0
+pypdf==7.4.2
+defusedxml==0.7.1
+openpyxl==3.1.5
+numpy==2.5.5; python_version >= "3.12"
+numpy==2.2.6; python_version == "3.11"
+onnxruntime==1.32.0
+tokenizers==1.0.0

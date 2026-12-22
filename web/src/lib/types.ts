@@ -255,7 +255,17 @@ export type WebForm = {
 };
 
 export type CreditScope = "company" | "manager" | "consultant" | "employee";
+export type KnowledgeItem = {
+  origin?: string;
+  title: string;
+  text: string;
+  branch_id: string;
+};
 export type AssistantInfo = {
+  call_metered: boolean;
+  knowledge?: KnowledgeItem[];
+  semantic_installed?: boolean;
+  branches?: { id: string; name: string }[];
   allowed: string[];
   features: Record<string, boolean>;
   feature_limits: Record<string, number>;
@@ -287,6 +297,9 @@ export type AssistantInfo = {
 };
 
 export type AssistantResult = {
+  search_mode?: string;
+  sources?: string[];
+  automatic?: string[];
   summary: string;
   next_step: string;
   addiction: string;
@@ -296,13 +309,15 @@ export type AssistantResult = {
 };
 
 export type AssistantRun = {
+  applied_version?: number | null;
+  remaining?: string[];
   source_version: number | null;
   applied: boolean;
   undone: boolean;
   contacted: boolean;
   credits: number;
   id: string;
-  kind: "analysis" | "call" | "quality" | "summary";
+  kind: "analysis" | "background" | "call" | "quality" | "summary";
   kind_label: string;
   status: "pending" | "sending" | "retry" | "done" | "failed";
   status_label: string;

@@ -1,11 +1,14 @@
 from django.urls import path
 
-from . import bridge, views
+from . import bridge, library, views
 
 company = "organizations/<uuid:organization_id>"
 lead = f"{company}/leads/<uuid:lead_id>/assistant"
 
 urlpatterns = [
+    path(f"{company}/assistant/library/preview/", library.preview),
+    path(f"{company}/assistant/library/search/", library.search),
+    path(f"{company}/assistant/library/save/", library.save),
     path("assistant/reports/webhook/", bridge.report),
     path(f"{company}/conversations/<uuid:chat_id>/draft/", views.draft),
     path(f"{company}/assistant/usage/", views.usage),

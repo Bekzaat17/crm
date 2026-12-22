@@ -1,5 +1,7 @@
 "use client";
-import { api } from "@/lib/api";
+import { AgentBuilder, agents } from "./agent-builder";
+import { libraryData } from "./knowledge-tools";
+import { api, upload } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import type { AssistantInfo, AssistantRun, CreditScope } from "@/lib/types";
 import { useMutation } from "@/lib/use-mutation";
@@ -108,23 +110,27 @@ export function AssistantSettings() {
             ]),
           );
           void save.run(() =>
-            api(root + "/assistant", {
-              version: data.version,
-              ...limits,
-              features: Object.fromEntries(
-                Object.keys(features)
-                  .filter((k) => !["analysis", "draft"].includes(k))
-                  .map((k) => [k, values.has("feature_" + k)]),
-              ),
-              feature_limits: Object.fromEntries(
-                Object.keys(features)
-                  .filter((k) => values.has("limit_" + k))
-                  .map((k) => [k, Number(values.get("limit_" + k))]),
-              ),
-              enabled: values.has("enabled"),
-              consultant_enabled: values.has("consultant_enabled"),
-              allow_external: values.has("allow_external"),
-            }),
+            upload(
+              root + "/assistant/library/save",
+              libraryData({
+                version: data.version,
+                ...limits,
+                features: Object.fromEntries(
+                  Object.keys({ ...features, ...agents })
+                    .filter((k) => !["analysis", "draft"].includes(k))
+                    .map((k) => [k, values.has("feature_" + k)]),
+                ),
+                feature_limits: Object.fromEntries(
+                  Object.keys({ ...features, ...agents })
+                    .filter((k) => values.has("limit_" + k))
+                    .map((k) => [k, Number(values.get("limit_" + k))]),
+                ),
+                knowledge: JSON.parse(String(values.get("knowledge") ?? "[]")),
+                enabled: values.has("enabled"),
+                consultant_enabled: values.has("consultant_enabled"),
+                allow_external: values.has("allow_external"),
+              }),
+            ),
           );
         }}
       >
@@ -154,6 +160,7 @@ export function AssistantSettings() {
           Черновик ответа · до {budget.prices.draft ?? "—"} кр. Менеджер
           проверяет и отправляет вручную.
         </span>
+        <AgentBuilder data={data} />
         <h3>Дополнительные функции</h3>
         {Object.entries(features)
           .filter(([k]) => !["analysis", "draft"].includes(k))
@@ -176,7 +183,7 @@ export function AssistantSettings() {
                   ? " · Без ИИ, включите также у номера"
                   : k === "fill"
                     ? " · Бесплатно"
-                    : k === "call" && data.external
+                    : k === "call" && data.call_metered
                       ? " · За каждую начатую минуту, до 25 минут"
                       : " · До " + (budget.prices[k] ?? "—") + " кр."}
             </label>

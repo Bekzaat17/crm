@@ -1,8 +1,9 @@
 from django.urls import path
 
-from . import views
+from . import routing, views
 
 urlpatterns = [
+    path("platform/companies/<uuid:organization_id>/ai-router/", routing.routes),
     path("platform/companies/", views.companies),
     path(
         "platform/companies/<uuid:organization_id>/owner-invitation/",

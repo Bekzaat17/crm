@@ -8,23 +8,26 @@
 
 import base64
 import logging
+from datetime import timedelta
+from random import uniform
 
 from django.db import transaction
 from django.utils import timezone
 
 from crm.core.crypto import decrypt
 from crm.core.errors import ApiError
-from crm.core.outbox import Queue
+from crm.core.outbox import Queue, release
 from crm.organizations.context import get_membership
 from crm.sales.models import LeadActivity
 from crm.sales.selectors import find_lead
 
+from .billing import Waiting
 from .chat import check_chat
 from .credits import settle
 from .factory import ProviderKit
 from .models import AssistantRun
 from .providers import ProviderError
-from .services import Availability, configured_kit, settings_for
+from .services import Availability, settings_for
 from .tasks import TASKS, Outcome
 
 logger = logging.getLogger(__name__)
@@ -39,10 +42,35 @@ class AssistantQueue(Queue):
 
     def on_close(self, job, status):
         job.usage.filter(state="pending").update(state="unknown")
+        if job.usage.filter(state__in=["unknown", "excess"]).exists():
+            job.last_error = "reconciliation"
         settle(job, status == Status.DONE)
         job.audio = ""  # запись звонка не храним после обработки
         job.audio_name = ""
+        job.checkpoint = ""
         job.finished_at = timezone.now()
+
+    @transaction.atomic
+    def park(self, job, reason):
+        current = self.current(job)
+        if not current:
+            return
+        now = timezone.now()
+        if (
+            current.created_at + timedelta(minutes=30) <= now
+            or current.usage.exclude(stage="speech", state="done").exists()
+        ):
+            self.close(current, self.failed, "wait_expired")
+            return
+        # Ожидание ресурса не является попыткой отправки.
+        current.attempts -= 1
+        current.status = Status.RETRY
+        current.last_error = reason
+        current.next_attempt_at = now + timedelta(
+            seconds=uniform(0.4, 1.4) if reason == "capacity" else uniform(15, 30)
+        )
+        release(current)
+        current.save()
 
 
 queue = AssistantQueue()
@@ -53,6 +81,10 @@ def _complete(job, outcome: Outcome, kit: ProviderKit):
     current = queue.current(job)
     if current is None:
         return
+    if current.kind == "background":
+        from .automatic import complete
+
+        complete(current, outcome)
     current.result = outcome.result
     current.provider = kit.name
     current.model = outcome.model
@@ -64,7 +96,17 @@ def _complete(job, outcome: Outcome, kit: ProviderKit):
             kind="transcript",
             text=f"Расшифровка звонка:\n{outcome.transcript}",
         )
-    if current.lead_id and outcome.result.get("summary"):
+    if current.kind == "background" and outcome.result.get("summary"):
+        lines = ["Авторазбор переписки", outcome.result["summary"]]
+        if outcome.result.get("next_step"):
+            lines.append("Следующий шаг · " + outcome.result["next_step"])
+        lines.extend(outcome.result.get("automatic", []))
+        if outcome.result.get("sources"):
+            lines.append("Материалы центра · " + ", ".join(outcome.result["sources"]))
+        LeadActivity.objects.create(
+            lead_id=current.lead_id, actor=None, kind="assistant", text="\n".join(lines)
+        )
+    elif current.lead_id and outcome.result.get("summary"):
         LeadActivity.objects.create(
             lead_id=current.lead_id,
             actor_id=current.requested_by_id,
@@ -74,14 +116,29 @@ def _complete(job, outcome: Outcome, kit: ProviderKit):
 
 
 def process_one(kit: ProviderKit | None = None) -> bool:
+    from .automatic import dispatch
+
+    prepared = dispatch()
     job = queue.claim()
     if job is None:
-        return False
+        return prepared
     if (
-        job.pricing.get("paid") or job.operation or job.kind == "call"
-    ) and job.attempts > 1:
+        (job.pricing.get("paid") or job.operation or job.kind == "call")
+        and job.attempts > 1
+        and (
+            job.kind == "report"
+            or job.usage.exclude(stage="speech", state="done").exists()
+            or (job.usage.exists() and not job.checkpoint)
+        )
+    ):
         job.usage.filter(state="pending").update(state="unknown")
         queue.fail(job, "reconciliation", False)
+        return True
+    if (
+        job.last_error in {"capacity", "reconciliation"}
+        and job.created_at + timedelta(minutes=30) <= timezone.now()
+    ):
+        queue.fail(job, "wait_expired", False)
         return True
     if (
         not job.credits
@@ -90,9 +147,16 @@ def process_one(kit: ProviderKit | None = None) -> bool:
     ):
         queue.fail(job, "missing_hold", False)
         return True
-    available = Availability(kit or configured_kit(), settings_for(job.organization_id))
+    from .router import pinned
+
     try:
+        cfg = settings_for(job.organization_id)
+        selected = pinned(job, cfg)
+        available = Availability(selected, cfg)
         available.require(job.kind)
+        from .billing import check_capacity
+
+        check_capacity(selected, job.pricing)
         member = get_membership(job.requested_by, job.organization_id)
         if job.kind == "summary":
             from crm.organizations.permissions import Perm, require
@@ -102,15 +166,18 @@ def process_one(kit: ProviderKit | None = None) -> bool:
             job.lead = find_lead(member, job.lead_id)
         if job.chat_id:
             check_chat(job.chat, job.lead_id, job.kind)
+        if job.lead_id:
             from .services import context_stamp
 
-            if job.kind == "draft" and (
+            if (
                 context_stamp(job.lead) != job.context_stamp
                 or job.lead.version != job.source_version
             ):
                 raise ApiError("Черновик устарел.", 409)
         audio = base64.b64decode(decrypt(job.audio)) if job.audio else b""
-        outcome = TASKS[job.kind].run(job, available.kit, audio)
+        outcome = TASKS[job.kind].run(job, kit or available.kit, audio)
+    except Waiting as exc:
+        queue.park(job, exc.reason)
     except ApiError:
         queue.fail(job, "unavailable", retryable=False)
     except ProviderError as exc:
@@ -126,7 +193,7 @@ def process_one(kit: ProviderKit | None = None) -> bool:
             job, error, retryable=not job.pricing.get("paid") and job.kind != "call"
         )
     else:
-        _complete(job, outcome, available.kit)
+        _complete(job, outcome, kit or available.kit)
     return True
 
 

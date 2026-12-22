@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "RehubPro CRM для менеджера",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Заявки, этапы, задачи и условия связи в боковой панели WhatsApp Web, Telegram Web и Instagram.",
   "permissions": ["storage", "identity", "sidePanel"],
   "host_permissions": [

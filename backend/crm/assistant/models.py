@@ -14,6 +14,8 @@ class AssistantSettings(models.Model):
     organization = models.OneToOneField(
         Organization, on_delete=models.CASCADE, primary_key=True, related_name="+"
     )
+    routing = models.JSONField(default=dict, blank=True)
+    knowledge = models.JSONField(default=list, blank=True)
     features = models.JSONField(default=dict, blank=True)
     feature_limits = models.JSONField(default=dict, blank=True)
     consultant_enabled = models.BooleanField(default=False)
@@ -27,6 +29,19 @@ class AssistantSettings(models.Model):
     version = models.PositiveIntegerField(default=1)
 
 
+class KnowledgeVector(models.Model):
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE)
+    digest = models.CharField(max_length=64)
+    embedding = models.TextField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "digest"], name="crm_knowledge_vector_once"
+            )
+        ]
+
+
 class AssistantRun(models.Model):
     """Запрос к помощнику — запись очереди `core/outbox`.
 
@@ -35,6 +50,7 @@ class AssistantRun(models.Model):
 
     class Kind(models.TextChoices):
         DRAFT = "draft", "Черновик ответа"
+        BACKGROUND = "background", "Авторазбор переписки"
         ANALYSIS = "analysis", "Разбор истории"
         QUALITY = "quality", "Контроль качества"
         SUMMARY = "summary", "Сводка руководителя"
@@ -65,6 +81,8 @@ class AssistantRun(models.Model):
         "crm.Conversation", null=True, on_delete=models.PROTECT, related_name="+"
     )
     pricing = models.JSONField(default=dict, blank=True)
+    checkpoint = models.TextField(blank=True)
+    settings_version = models.PositiveIntegerField(null=True)
     context_stamp = models.CharField(max_length=100, blank=True)
     seconds = models.PositiveIntegerField(default=0)
     operation = models.UUIDField(null=True, unique=True)
@@ -149,6 +167,9 @@ class UsageAttempt(models.Model):
     cached_tokens = models.PositiveIntegerField(null=True)
     output_tokens = models.PositiveIntegerField(null=True)
     seconds = models.PositiveIntegerField(default=0)
+    profile = models.CharField(max_length=48, default="system", db_index=True)
+    account = models.CharField(max_length=48, default="legacy", db_index=True)
+    bounded = models.BooleanField(default=False)
     ceiling = models.PositiveBigIntegerField()
     cost = models.PositiveBigIntegerField(null=True)
     trial = models.BooleanField(default=False)
@@ -164,3 +185,16 @@ class UsageAttempt(models.Model):
                 fields=["run", "stage", "attempt"], name="crm_ai_stage_once"
             )
         ]
+
+
+class ReviewRequest(models.Model):
+    """Одна ожидающая серия сообщений на обращение, без копирования переписки."""
+
+    lead = models.OneToOneField(
+        Lead, on_delete=models.CASCADE, primary_key=True, related_name="review_request"
+    )
+    message = models.ForeignKey("crm.Message", on_delete=models.CASCADE)
+    settings_version = models.PositiveIntegerField()
+    route_version = models.PositiveIntegerField(default=0)
+    lead_version = models.PositiveIntegerField()
+    due = models.DateTimeField(db_index=True)

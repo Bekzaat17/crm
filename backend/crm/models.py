@@ -7,6 +7,8 @@ from crm.assistant.models import (
     AssistantRun,
     AssistantSettings,
     CreditEntry,
+    KnowledgeVector,
+    ReviewRequest,
     UsageAttempt,
 )
 from crm.automation.models import Scenario, ScenarioRun
@@ -59,7 +61,9 @@ __all__ = [
     "AftercareCheckin",
     "AIControl",
     "UsageAttempt",
+    "KnowledgeVector",
     "CreditEntry",
+    "ReviewRequest",
     "AssistantRun",
     "AssistantSettings",
     "ChatAlias",

@@ -7,9 +7,10 @@ from django.utils import timezone
 from crm.core.errors import ApiError
 from crm.core.http import endpoint
 from crm.organizations.context import get_membership
+from crm.organizations.models import Branch
 from crm.organizations.permissions import Perm, can
 
-from . import actions, services
+from . import actions, semantic, services
 from .models import AssistantRun, CreditEntry, UsageAttempt
 from .serializers import availability_data, budget_data, run_data
 
@@ -23,6 +24,19 @@ def assistant_settings(request, organization_id):
     return JsonResponse(
         {
             **availability_data(available),
+            **(
+                {
+                    "semantic_installed": semantic.installed(),
+                    "knowledge": available.settings.knowledge,
+                    "branches": list(
+                        Branch.objects.filter(
+                            organization_id=organization_id, is_active=True
+                        ).values("id", "name")
+                    ),
+                }
+                if can(member, Perm.MANAGE_AI) and request.GET.get("history") == "1"
+                else {}
+            ),
             "budget": budget_data(
                 organization_id,
                 request.user.pk,
@@ -63,11 +77,11 @@ def analyze_call(request, organization_id, lead_id):
 
     member = get_membership(request.user, organization_id)
     find_lead(member, lead_id)
-    available = services.availability(organization_id)
+    available = services.availability(organization_id, "call")
     available.require("call")
     upload = request.FILES.get("audio")
-    if available.kit.external:
-        name, content, seconds = services._audio(upload)
+    if available.kit.metered:
+        name, content, seconds = services._audio(upload, available.kit)
         quote = price(available.kit, "call", seconds)
         if request.POST.get("quote") == "1":
             return JsonResponse({"credits": quote["credits"], "seconds": seconds})
@@ -168,6 +182,7 @@ def usage(request, organization_id):
                 id=run.pk,
                 at=run.created_at,
                 feature=run.get_kind_display(),
+                profile=run.pricing.get("profile", "system"),
                 actor=run.requested_by.name,
                 status="На сверке"
                 if any(a.state in ("unknown", "excess") for a in parts)
@@ -240,7 +255,7 @@ def draft(request, organization_id, chat_id):
     if not chat:
         raise ApiError("Чат недоступен.", 404)
     lead = find_lead(member, chat.lead_id)
-    services.availability(organization_id).require("draft")
+    services.availability(organization_id, "draft").require("draft")
     check_chat(chat, lead.pk, "draft")
     if request.method == "POST":
         from django.db import transaction
@@ -276,7 +291,8 @@ def draft(request, organization_id, chat_id):
     if not run:
         raise ApiError("Черновик недоступен.", 404)
     if (
-        run.context_stamp != services.context_stamp(lead)
+        run.settings_version != services.settings_for(organization_id).version
+        or run.context_stamp != services.context_stamp(lead)
         or lead.version != run.source_version
     ):
         raise ApiError(
@@ -285,6 +301,9 @@ def draft(request, organization_id, chat_id):
     response = JsonResponse(
         {
             "status": run.status,
+            "sources": run.result.get("sources", []),
+            "search_mode": run.result.get("search_mode", "off"),
+            "reason": run.last_error,
             "text": run.result.get("draft", "") if run.status == "done" else "",
         }
     )
