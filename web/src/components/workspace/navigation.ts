@@ -5,6 +5,7 @@ import {
   HeartHandshake,
   Inbox,
   Layers3,
+  Puzzle,
   Settings,
   Sun,
   UserRound,
@@ -42,6 +43,13 @@ export const NAVIGATION: NavItem[] = [
     description:
       "Обращения по этапам. Перетащите карточку, чтобы сменить этап.",
     icon: Layers3,
+  },
+  {
+    path: "/settings/extension",
+    label: "Расширение Chrome",
+    description:
+      "Скачайте расширение для работы с чатами и подключите его к CRM.",
+    icon: Puzzle,
   },
   {
     path: "/clients",

@@ -8,7 +8,7 @@ const EXTENSIONS_PAGE = "chrome://extensions";
 // Ссылка на Chrome Web Store задаётся при сборке, когда расширение опубликовано.
 const STORE_URL = process.env.NEXT_PUBLIC_EXTENSION_STORE_URL || "";
 
-type ArchiveInfo = { version: string; built_at: string };
+type ArchiveInfo = { version: string; origin: string; built_at: string };
 type ArchiveState = ArchiveInfo | "missing" | null;
 
 function useArchiveInfo(): ArchiveState {
@@ -75,7 +75,7 @@ export function ExtensionInstall() {
   return (
     <article className="card">
       <div className="section-title">
-        <h2>Установка</h2>
+        <h2>Установка расширения для Chrome</h2>
       </div>
       <p className="card-intro">
         Расширение работает одновременно во всех открытых вкладках WhatsApp Web,
@@ -102,6 +102,11 @@ export function ExtensionInstall() {
             extension выполнить <code>CRM_URL=адрес-CRM npm run package</code>.
           </p>
         )
+      ) : archive.origin !== window.location.origin ? (
+        <p className="small form-note">
+          Для этого адреса CRM пока нет архива. Попросите администратора собрать
+          расширение для {window.location.origin}.
+        </p>
       ) : (
         <>
           {STORE_URL && (

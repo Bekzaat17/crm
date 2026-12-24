@@ -1,0 +1,16 @@
+[Unit]
+Description=RehubPro CRM %i
+After=network.target postgresql.service
+
+[Service]
+User=rehubcrm
+WorkingDirectory=/srv/rehubpro-crm/backend
+ExecStart=/bin/bash /srv/rehubpro-crm/deploy/run.sh %i
+Restart=on-failure
+RestartSec=5
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

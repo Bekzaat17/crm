@@ -51,6 +51,7 @@ if 'CRM_VAPID_PRIVATE_KEY=' not in content or 'CRM_VAPID_PRIVATE_KEY=\n' in cont
     p.write_text('\n'.join(lines) + '\n')
     print('Добавлены ключи уведомлений браузера (VAPID).')
 PY
+(cd extension && npm ci --no-audit --no-fund && npm run package)
 (cd web && npm ci --no-audit --no-fund)
 (cd backend && ../.venv/bin/python manage.py migrate && ../.venv/bin/python manage.py ensure_superuser)
 printf '%s\n' 'CRM подготовлена. Запуск: ./scripts/dev.sh'

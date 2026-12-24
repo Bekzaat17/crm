@@ -23,7 +23,7 @@ function Sidebar() {
   const current = activeNav(pathname, base);
   const available = NAVIGATION.filter((item) => !item.perm || can(item.perm));
   const main = available.filter((item) =>
-    ["", "/inbox", "/leads"].includes(item.path),
+    ["", "/inbox", "/leads", "/settings/extension"].includes(item.path),
   );
   const more = available.filter((item) => !main.includes(item));
   const compact = !can("view_all_leads");

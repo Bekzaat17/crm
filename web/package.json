@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3100",
     "build": "next build",
-    "start": "next start --hostname 0.0.0.0 --port 3100",
+    "postbuild": "cp -R public .next/standalone/ && cp -R .next/static .next/standalone/.next/",
+    "start": "HOSTNAME=0.0.0.0 PORT=3100 node .next/standalone/server.js",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write src next.config.ts",
     "format:check": "prettier --check src next.config.ts"

@@ -1,3 +1,4 @@
+import { CRM_URL } from "../dist/config.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -18,7 +19,11 @@ execFileSync("zip", ["-r", "-X", "-q", archive, "."], { cwd: dist });
 await writeFile(
   new URL("extension.json", downloads),
   JSON.stringify(
-    { version: manifest.version, built_at: new Date().toISOString() },
+    {
+      version: manifest.version,
+      origin: CRM_URL,
+      built_at: new Date().toISOString(),
+    },
     null,
     2,
   ) + "\n",
