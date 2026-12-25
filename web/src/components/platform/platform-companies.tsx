@@ -1,9 +1,18 @@
 "use client";
+import "./platform.css";
 import { AIRouter } from "./ai-router";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Building2, LogOut, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  LogOut,
+  Plus,
+  Settings2,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useMutation } from "@/lib/use-mutation";
@@ -105,7 +114,140 @@ function OwnerInviteDialog({
   );
 }
 
-/** Раздел администратора платформы: создание компаний и приглашение владельцев. */
+function CompanySettings({
+  company,
+  onClose,
+  onDone,
+}: {
+  company: Company;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [deleting, setDeleting] = useState(false);
+  const [name, setName] = useState(company.name);
+  const [confirmation, setConfirmation] = useState("");
+  const { busy, run, error, setError } = useMutation();
+  return (
+    <Dialog
+      title={deleting ? "Удалить компанию?" : "Настройки компании"}
+      onClose={() => !busy && onClose()}
+    >
+      <form
+        className="auth-form company-editor"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            const result = await api<{ message: string }>(
+              `platform/companies/${company.id}/${deleting ? "delete" : "rename"}`,
+              deleting
+                ? { confirmation }
+                : { previous_name: company.name, name },
+            );
+            onDone(result.message);
+          });
+        }}
+      >
+        {deleting ? (
+          <>
+            <p className="alert">
+              Компания «{company.name}», её настройки, приглашения и доступы
+              сотрудников будут удалены без возможности восстановления. Учётные
+              записи сотрудников сохранятся.
+            </p>
+            <label>
+              Введите «{company.name}» для подтверждения
+              <input
+                key="confirm"
+                autoComplete="off"
+                required
+                value={confirmation}
+                onChange={(e) => setConfirmation(e.target.value)}
+              />
+            </label>
+          </>
+        ) : (
+          <>
+            <label>
+              Название компании
+              <input
+                key="name"
+                required
+                maxLength={160}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+            <div>
+              Владелец ·{" "}
+              {company.owner.state === "missing"
+                ? "Не назначен"
+                : company.owner.email}
+              {company.owner.state === "active" ? (
+                <p className="muted">
+                  Передать владение может действующий владелец в разделе
+                  команды.
+                </p>
+              ) : (
+                <p className="muted">
+                  Чтобы указать другую почту, отправьте новое приглашение из
+                  списка компаний.
+                </p>
+              )}
+            </div>
+          </>
+        )}
+        <ErrorAlert message={error} />
+        <div className="modal-actions">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy}
+            onClick={() => {
+              if (!deleting) return onClose();
+              setDeleting(false);
+              setConfirmation("");
+              setError("");
+            }}
+          >
+            Отмена
+          </button>
+          <button
+            className={deleting ? "button danger" : "button primary"}
+            disabled={
+              busy ||
+              (deleting
+                ? confirmation !== company.name
+                : !name.trim() || name.trim() === company.name)
+            }
+          >
+            {busy ? "Подождите…" : deleting ? "Удалить навсегда" : "Сохранить"}
+          </button>
+        </div>
+        {!deleting && (
+          <div className="company-remove">
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => {
+                setDeleting(true);
+                setError("");
+              }}
+            >
+              <Trash2 size={16} />
+              Удалить компанию
+            </button>
+            <p className="muted">
+              Удаление недоступно, если есть клиенты, пополнения баланса или
+              защищённые записи.
+            </p>
+          </div>
+        )}
+      </form>
+    </Dialog>
+  );
+}
+
 export function PlatformCompanies() {
   const router = useRouter();
   const session = useSession();
@@ -116,6 +258,7 @@ export function PlatformCompanies() {
     companies.reload();
     session.reload();
   });
+  const [editing, setEditing] = useState<Company | null>(null);
   const [routing, setRouting] = useState<Company | null>(null);
   const [notice, setNotice] = useState("");
   const [inviting, setInviting] = useState<Company | null>(null);
@@ -154,7 +297,7 @@ export function PlatformCompanies() {
         <PageHeading
           eyebrow="АДМИНИСТРАТОР ПЛАТФОРМЫ"
           title="Компании"
-          description="Создавайте компании и приглашайте их владельцев. Данные компаний видны только их сотрудникам."
+          description="Управляйте компаниями, приглашениями владельцев и настройками ИИ. Данные компаний видны только их сотрудникам."
         />
         <Notice message={notice} onClose={() => setNotice("")} />
         <article className="card">
@@ -209,9 +352,7 @@ export function PlatformCompanies() {
                     <th>Владелец</th>
                     <th>Сотрудники</th>
                     <th>Создана</th>
-                    <th>
-                      <span className="sr-only">Открыть</span>
-                    </th>
+                    <th>Действия</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -229,23 +370,35 @@ export function PlatformCompanies() {
                           onInvite={() => setInviting(company)}
                         />
                       </td>
-                      <td>{company.members}</td>
-                      <td>{formatDateTime(company.created_at)}</td>
+                      <td data-label="Сотрудники">{company.members}</td>
+                      <td data-label="Создана">
+                        {formatDateTime(company.created_at)}
+                      </td>
                       <td>
-                        <button
-                          className="text-button"
-                          onClick={() => setRouting(company)}
-                        >
-                          AI Router
-                        </button>
-                        {own.has(company.id) && (
-                          <Link
+                        <div className="company-actions">
+                          <button
                             className="text-button"
-                            href={`/c/${company.id}`}
+                            onClick={() => setEditing(company)}
                           >
-                            Открыть <ArrowRight size={14} />
-                          </Link>
-                        )}
+                            <Settings2 size={16} />
+                            Настройки
+                          </button>
+                          <button
+                            className="text-button"
+                            onClick={() => setRouting(company)}
+                          >
+                            <Sparkles size={16} />
+                            Настройки ИИ
+                          </button>
+                          {own.has(company.id) && (
+                            <Link
+                              className="text-button"
+                              href={`/c/${company.id}`}
+                            >
+                              Открыть <ArrowRight size={14} />
+                            </Link>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -255,6 +408,18 @@ export function PlatformCompanies() {
           </div>
         )}
       </div>
+      {editing && (
+        <CompanySettings
+          company={editing}
+          onClose={() => setEditing(null)}
+          onDone={(message) => {
+            setEditing(null);
+            setNotice(message);
+            companies.reload();
+            session.reload();
+          }}
+        />
+      )}
       {routing && (
         <AIRouter
           company={routing}

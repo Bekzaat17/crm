@@ -11,6 +11,7 @@ from django.core.exceptions import ImproperlyConfigured
 
 from crm.core.errors import ApiError
 
+from .catalog import OPENAI
 from .factory import AssistantConfig, kit_for
 from .models import AssistantRun
 
@@ -46,6 +47,14 @@ def profile(name):
             config = AssistantConfig.from_settings()
         else:
             item = catalog[name]
+            if isinstance(item, dict) and "preset" in item:
+                if set(item) - {"preset", "api_key_env"}:
+                    raise ValueError
+                item = dict(
+                    provider="openai",
+                    model=OPENAI[item["preset"]].snapshot,
+                    api_key_env=item.get("api_key_env", "CRM_AI_OPENAI_KEY"),
+                )
             if (
                 not isinstance(item, dict)
                 or not all(isinstance(v, str) for v in item.values())

@@ -113,6 +113,15 @@ class Costs(AssistantFixtures):
             self.assertEqual(len(self.model.prompts), 1)
             self.assertEqual(AssistantRun.objects.count(), 1)
 
+    def test_external_analysis_needs_real_payment_even_with_trial_budget(self):
+        from crm.assistant.models import CreditEntry
+
+        CreditEntry.objects.filter(kind="fund").delete()
+        self.policy["trial_cap"] = 100000000
+        with self.settings(AI_POLICY=json.dumps(self.policy)):
+            self.assertEqual(self.analyze().status_code, 409)
+        self.assertFalse(AssistantRun.objects.exists())
+
     def test_background_trial_refused(self):
         from crm.assistant.models import CreditEntry
         from crm.tests.test_auto_assistant import incoming

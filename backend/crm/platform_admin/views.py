@@ -21,3 +21,15 @@ def companies(request):
 def reinvite_owner(request, organization_id):
     services.reinvite_owner(request.user, organization_id, request.payload)
     return JsonResponse({"message": "Приглашение владельцу отправлено."})
+
+
+@endpoint(["POST"], authenticated=True)
+def rename(request, organization_id):
+    services.rename_company(request.user, organization_id, request.payload)
+    return JsonResponse({"message": "Название компании изменено."})
+
+
+@endpoint(["POST"], authenticated=True)
+def delete(request, organization_id):
+    services.delete_company(request.user, organization_id, request.payload)
+    return JsonResponse({"message": "Компания удалена."})

@@ -1,0 +1,341 @@
+.company-actions,
+.ai-between,
+.ai-tabs,
+.ai-detail {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.company-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.company-editor,
+.ai-router {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.company-editor label,
+.company-editor input {
+  font-size: 14px;
+}
+.company-remove {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.company-remove .text-button {
+  color: #b42318;
+}
+.company-editor .modal-actions,
+.ai-router .modal-actions {
+  margin: 0;
+  flex-wrap: wrap;
+}
+.sales-dialog:has(.ai-router) {
+  width: min(940px, 96vw);
+  padding: 24px 30px 0;
+  max-height: 92dvh;
+  scroll-padding-bottom: 90px;
+}
+.sales-dialog:has(.ai-router) .sales-dialog-heading {
+  margin-bottom: 0;
+}
+.ai-company {
+  display: block;
+  color: var(--muted);
+  font-weight: 600;
+}
+.ai-tabs {
+  margin-top: 12px;
+  border-bottom: 1px solid var(--line);
+  gap: 24px;
+}
+.ai-tabs button {
+  background: none;
+  padding: 12px 0;
+  border: none;
+  border-bottom: 3px solid transparent;
+  color: #475569;
+  font-weight: 650;
+}
+.ai-tabs button[aria-pressed="true"] {
+  border-color: var(--primary);
+  color: var(--primary-hover);
+}
+.ai-content {
+  padding: 22px 0;
+}
+.ai-between {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ai-content h3 {
+  font-size: 17px;
+  margin: 0;
+}
+.ai-content > h3 {
+  margin-top: 24px;
+}
+.ai-content p,
+.ai-row small {
+  color: #52617a;
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 8px 0;
+}
+.ai-pause {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+}
+.ai-pause input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
+}
+.ai-defaults,
+.ai-row {
+  display: grid;
+  gap: 16px;
+  align-items: center;
+}
+.ai-defaults {
+  grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+  margin: 16px 0;
+  font-weight: 600;
+}
+.ai-defaults label {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.ai-router select,
+.ai-router input {
+  font-size: 14px;
+  font-weight: 500;
+  min-width: 0;
+}
+.ai-info {
+  padding: 13px 16px;
+  background: var(--primary-tint);
+  border-radius: 10px;
+}
+.ai-content .ai-info {
+  color: var(--primary-dark);
+}
+.ai-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 155px;
+  padding: 13px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.ai-row small {
+  display: block;
+  margin: 2px 0 0;
+}
+.ai-row .ai-reason {
+  color: #93490c;
+}
+.ai-row label span {
+  display: none;
+}
+.ai-heading {
+  margin-top: 16px;
+  background: var(--canvas);
+  font-weight: 650;
+  color: #475569;
+  font-size: 13px;
+  border-radius: 8px 8px 0 0;
+}
+.ai-router footer {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.ai-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.ai-stats div {
+  background: var(--canvas);
+  border-radius: 10px;
+  padding: 14px;
+  color: #475569;
+}
+.ai-stats dd {
+  font-size: 22px;
+  font-weight: bold;
+  margin: 0;
+  color: var(--ink);
+}
+.ai-detail {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 720px) {
+  .sales-dialog:has(.ai-router) {
+    padding: 16px 16px 0;
+  }
+  .ai-row,
+  .ai-defaults {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding-inline: 0;
+  }
+  .ai-row label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ai-row label span {
+    display: block;
+    font-size: 13px;
+  }
+  .ai-row input {
+    width: 46%;
+  }
+  .ai-heading {
+    display: none;
+  }
+  .ai-tabs {
+    gap: 14px;
+    font-size: 13px;
+  }
+  .ai-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .ai-router .modal-actions .button {
+    padding-inline: 10px;
+  }
+}
+.platform-page td:nth-child(-n + 2) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.platform-page th:last-child {
+  text-align: right;
+}
+@media (max-width: 960px) {
+  .platform-page table,
+  .platform-page tbody {
+    display: block;
+  }
+  .platform-page thead {
+    display: none;
+  }
+  .platform-page tbody tr {
+    display: grid;
+    gap: 10px;
+    padding: 16px;
+    border-bottom: 1px solid var(--line);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .platform-page .table-scroll tbody td {
+    display: block;
+    border: 0;
+    padding: 0;
+    font-size: 13px;
+    white-space: normal;
+  }
+  .platform-page td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    display: inline-block;
+    min-width: 100px;
+  }
+  .platform-page .member-cell strong {
+    font-size: 16px;
+  }
+  .company-actions {
+    justify-content: flex-start;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .company-actions .text-button {
+    min-height: 34px;
+  }
+}
+
+.ai-example,
+.ai-price-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+.ai-example {
+  background: #f8fbff;
+}
+.ai-example .ai-between b,
+.ai-price-card b,
+.ai-rate-row strong {
+  color: #116646;
+}
+.ai-example dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.ai-example dt {
+  font-size: 12px;
+  color: #475569;
+}
+.ai-example dd {
+  margin: 3px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.ai-rate-row {
+  display: grid;
+  grid-template-columns: 1.5fr repeat(3, 1fr) repeat(2, 1.2fr);
+  gap: 8px;
+  padding: 12px;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--line);
+}
+.ai-rate-row a {
+  color: var(--primary-hover);
+  font-weight: 650;
+}
+.ai-router .ai-rate-row:not(.ai-heading):hover {
+  background: var(--primary-tint);
+}
+@media (max-width: 760px) {
+  .ai-example dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-rate-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    font-size: 13px;
+    padding-inline: 0;
+  }
+  .ai-rate-row a {
+    grid-column: 1/-1;
+    font-size: 15px;
+  }
+  .ai-rate-row [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: #52617a;
+    font-weight: 500;
+  }
+  .ai-rate-row.ai-heading {
+    display: none;
+  }
+  .ai-tabs {
+    gap: 8px;
+    font-size: 12px;
+  }
+  .ai-tabs button {
+    flex: 1;
+  }
+}

@@ -6,6 +6,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 
 from crm.assistant import billing, router
+from crm.assistant.catalog import OPENAI
 from crm.assistant.models import (
     AIControl,
     AssistantRun,
@@ -20,6 +21,32 @@ from crm.organizations import audit
 from crm.organizations.models import Organization
 
 from .services import require_platform_admin
+
+
+def economics(p):
+    # Пример короткого запроса без попаданий в кэш и без аудио.
+    inputs, outputs = min(1000, p["limit"]), 500
+    cost = billing.cost(p, inputs, 0, outputs)
+    credits = billing.units(p, cost)
+    return dict(
+        input=p["inputs"],
+        cached=p["cached"],
+        output=p["outputs"],
+        fx=p["fx"],
+        multiplier=p["multiplier"],
+        net_credit=p["net_credit"],
+        max_input=p["limit"],
+        max_output=billing.OUTPUT,
+        reserve=billing.units(p, p["text"]),
+        overhead=p["overhead"],
+        example=dict(
+            inputs=inputs,
+            outputs=outputs,
+            cost=cost,
+            credits=credits,
+            revenue=credits * p["net_credit"],
+        ),
+    )
 
 
 def option(name):
@@ -53,9 +80,12 @@ def option(name):
         ):
             continue
         try:
-            item["prices"][kind] = billing.price(
-                kit, kind, 60 if kind == "call" else 0
-            )["credits"]
+            price = billing.price(kit, kind, 60 if kind == "call" else 0)
+            item["prices"][kind] = price["credits"]
+            if price["paid"] and "economics" not in item:
+                item["economics"] = economics(price)
+            if price.get("audio"):
+                item["audio_minute"] = price["audio"]
         except ApiError:
             continue
     return item
@@ -69,8 +99,12 @@ def diagnostics(org):
         state__in=["unknown", "excess"], ceiling__gt=0
     )
     by_profile = today.values("profile").annotate(
-        cost=Sum("cost", default=0),
         calls=Count("pk"),
+        inputs=Sum("input_tokens", default=0),
+        outputs=Sum("output_tokens", default=0),
+        cached=Sum("cached_tokens", default=0),
+        unpriced=Count("pk", filter=Q(cost__isnull=True)),
+        cost=Sum("cost", default=0),
         active=Count("pk", filter=Q(state="pending")),
     )
     return dict(
@@ -181,6 +215,11 @@ def routes(request, organization_id):
                 **cfg.routing,
             },
             profiles=list(options.values()),
+            catalog=[
+                dict(name=name, snapshot=spec.snapshot, **spec.rates())
+                for name, spec in OPENAI.items()
+            ],
+            minimum_multiplier=billing.MIN_MULTIPLIER,
             kinds=router.KINDS,
             consent=cfg.allow_external,
             health=diagnostics(organization_id),

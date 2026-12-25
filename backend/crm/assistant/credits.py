@@ -103,12 +103,9 @@ def reserve(run, settings):
             kind__in=[Kind.HOLD, Kind.RETURN],
             run__pricing__trial=False,
         ).aggregate(net=Sum("amount", default=0))["net"]
-        trial = funded + paid_movements < tariff.cost
-        if trial and (
-            run.kind in ("call", "background") or not run.pricing["trial_cap"]
-        ):
+        if funded + paid_movements < tariff.cost:
             raise ApiError("Для этой функции нужен оплаченный пакет.", 409)
-        run.pricing["trial"] = trial
+        run.pricing["trial"] = False
         run.save(update_fields=["pricing"])
     if state["balance"] < tariff.cost:
         raise ApiError("Недостаточно кредитов ИИ. Обратитесь к администратору.", 409)

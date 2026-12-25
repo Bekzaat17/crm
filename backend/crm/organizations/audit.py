@@ -1,6 +1,7 @@
 from .models import AuditEvent
 
 LABELS = {
+    "organization.renamed": "Изменено название компании",
     "shift.pending": "Предложена передача смены",
     "shift.cancel": "Отменена передача смены",
     "shift.accept": "Смена принята",

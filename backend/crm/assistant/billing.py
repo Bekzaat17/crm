@@ -1,6 +1,7 @@
 """Цены API в микродолларах, резерв и расходы в миллионных долях тенге."""
 
 import json
+import os
 import re
 from datetime import date
 
@@ -12,7 +13,7 @@ from django.utils import timezone
 
 from crm.core.errors import ApiError
 
-from . import router
+from . import catalog, router
 from .models import AIControl, AssistantRun, UsageAttempt
 
 FEATURES = {
@@ -31,6 +32,7 @@ FEATURES = {
     "translate",
     "auto",
 }
+MIN_MULTIPLIER = 3
 OUTPUT = 1800
 MILLION = 1_000_000
 
@@ -121,7 +123,20 @@ def price(kit, kind, seconds=0):
             "[a-z0-9][a-z0-9_-]{0,47}", account
         ):
             denied()
-        rates = cfg["rates"][profile.get("rate", kit.name + "/" + model)]
+        rate = profile.get("rate", kit.name + "/" + model)
+        standard = catalog.standard(model) if kit.name == "openai" else None
+        if rate == "openai-standard":
+            # Встроенные ставки применяются только по явному выбору оператора.
+            if (
+                not standard
+                or model != standard.snapshot
+                or kit.config.base_url
+                or os.getenv("OPENAI_BASE_URL")
+            ):
+                denied()
+            rates = dict(**standard.rates(), max_input=16000)
+        else:
+            rates = cfg["rates"][rate]
         p = {
             key: positive(cfg[key])
             for key in (
@@ -136,7 +151,7 @@ def price(kit, kind, seconds=0):
             )
         }
         if (
-            p["multiplier"] < 3
+            p["multiplier"] < MIN_MULTIPLIER
             or p["net_credit"] > 2999666
             or (kit.external and not kit.config.api_key)
         ):
@@ -155,7 +170,7 @@ def price(kit, kind, seconds=0):
             outputs=positive(rates["output"]),
             limit=positive(rates["max_input"]),
             cached=positive(rates.get("cached", rates["input"])),
-            trial_cap=cfg.get("trial_cap", 0) if not kit.managed else 0,
+            trial_cap=0,
             speech="",
             minute=0,
         )
@@ -164,10 +179,14 @@ def price(kit, kind, seconds=0):
             isinstance(name, str) and name for name in p["snapshots"]
         ):
             denied()
-        if (
-            p["cached"] > p["inputs"]
-            or type(p["trial_cap"]) is not int
-            or p["trial_cap"] < 0
+        if p["cached"] > p["inputs"]:
+            denied()
+        if standard and (
+            p["inputs"] < standard.input
+            or p["cached"] < standard.cached
+            or p["outputs"] < standard.output
+            or any(name != standard.snapshot for name in p["snapshots"])
+            or p["limit"] > 100_000
         ):
             denied()
         if kind == "call":
@@ -180,6 +199,8 @@ def price(kit, kind, seconds=0):
         if p["text"] + p["audio"] > p["call_cap"]:
             denied()
         p["credits"] = units(p, p["text"] + p["audio"])
+        if p["credits"] > 1_000_000:
+            denied()
         return p
     except (KeyError, TypeError, ValueError, AttributeError):
         denied()
@@ -271,6 +292,8 @@ def begin(job, stage, model):
     p = current.pricing
     if (
         not p
+        or current.credits != p.get("credits")
+        or (p.get("paid") and p.get("trial") is not False)
         or price(kit, current.kind, current.seconds)
         != {k: v for k, v in p.items() if k != "trial"}
         or not min(
@@ -357,11 +380,6 @@ def begin(job, stage, model):
             current.lead_id
             and exposure(company.filter(run__lead_id=current.lead_id)) + ceiling
             > p["dialog_day"]
-        ):
-            denied()
-        if trial and (
-            current.kind == "call"
-            or exposure(rows.filter(trial=True)) + ceiling > p["trial_cap"]
         ):
             denied()
     return UsageAttempt.objects.create(

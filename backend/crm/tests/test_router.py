@@ -340,3 +340,79 @@ class Routes(AssistantFixtures):
         self.assertEqual(
             AssistantRun.objects.get().entries.get(kind="return").amount, 5
         )
+
+    def test_openai_presets_and_net_revenue(self):
+        from crm.assistant.catalog import OPENAI
+
+        for i, name in enumerate(OPENAI):
+            key = f"model{i}"
+            self.profiles[key] = {"preset": name, "api_key_env": "CRM_AI_TEST_KEY"}
+            self.policy["profiles"][key] = dict(
+                self.policy["profiles"]["gpu"], rate="openai-standard"
+            )
+        self.policy["call_cap"] = 80_000_000
+        with self.settings(
+            AI_PROFILES=json.dumps(self.profiles), AI_POLICY=json.dumps(self.policy)
+        ):
+            response = self.save(default="model1")
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertNotIn(b"test-secret", response.content)
+            profiles = {item["id"]: item for item in response.json()["profiles"]}
+            for i, spec in enumerate(OPENAI.values()):
+                item = profiles[f"model{i}"]
+                self.assertEqual(item["model"], spec.snapshot)
+                quote = item["economics"]
+                example = quote["example"]
+                self.assertEqual(quote["reserve"], item["prices"]["analysis"])
+                self.assertGreaterEqual(example["revenue"], example["cost"] * 3)
+                self.assertLess(
+                    example["revenue"] - example["cost"] * 3, quote["net_credit"]
+                )
+            self.assertEqual(profiles["model1"]["economics"]["example"]["cost"], 625000)
+            self.enable(True)
+            credits.fund(self.org.pk, 1000, "package", 250000)
+            job = self.reserve()
+            self.model.model = OPENAI["gpt-5-mini"].snapshot
+            self.model.usage = (1000, 0, 500)
+            worker.process_one(FakeKit(self.model))
+            self.assertEqual(job.usage.get().cost, 625000)
+            self.assertEqual(job.entries.get(kind="return").amount, 4)
+            today = self.client.get(self.path).json()["health"]["profiles"][0]
+            self.assertEqual((today["inputs"], today["outputs"]), (1000, 500))
+
+    def test_reject_underpriced_model_and_invalid_multiplier(self):
+        self.profiles["cloud"]["model"] = "gpt-5-mini"
+        self.policy["rates"]["openai/gpt-5-mini"] = dict(
+            input=250000, cached=25000, output=2000000, max_input=16000
+        )
+        with self.settings(AI_PROFILES=json.dumps(self.profiles)):
+            kit = router.profile("cloud")
+            for key in ("input", "output", "cached"):
+                rates = self.policy["rates"]["openai/gpt-5-mini"]
+                rates[key] -= 1
+                with (
+                    self.settings(AI_POLICY=json.dumps(self.policy)),
+                    self.assertRaises(ApiError),
+                ):
+                    billing.price(kit, "analysis")
+                rates[key] += 1
+            for change in (
+                dict(multiplier=2),
+                dict(fx=0),
+                dict(valid_until="2000-01-01"),
+                dict(net_credit=0),
+            ):
+                with (
+                    self.settings(AI_POLICY=json.dumps({**self.policy, **change})),
+                    self.assertRaises(ApiError),
+                ):
+                    billing.price(kit, "analysis")
+
+    def test_under_reserved_job_never_reaches_provider(self):
+        self.start()
+        job = self.reserve()
+        job.entries.filter(kind="hold").update(amount=-1)
+        AssistantRun.objects.filter(pk=job.pk).update(credits=1)
+        worker.process_one(FakeKit(self.model))
+        self.assertFalse(self.model.prompts)
+        self.assertFalse(job.usage.exists())

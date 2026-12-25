@@ -1,4 +1,5 @@
 "use client";
+import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { useResource } from "@/lib/use-resource";
@@ -6,14 +7,14 @@ import { useMutation } from "@/lib/use-mutation";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorAlert, LoadingState } from "@/components/ui/feedback";
 
-type Profile = {
-  id: string;
-  model: string;
-  provider: string;
-  external: boolean;
-  prices: Record<string, number>;
-  limits: Partial<Record<"day_cap" | "month_cap" | "parallel", number>>;
-};
+import {
+  amount,
+  PriceExample,
+  Pricing,
+  tokenRates,
+  type Profile,
+  type CatalogModel,
+} from "./ai-pricing";
 type Config = {
   version: number;
   default: string;
@@ -23,6 +24,8 @@ type Config = {
 };
 type Routes = {
   profiles: Profile[];
+  catalog: CatalogModel[];
+  minimum_multiplier: number;
   config: Config;
   kinds: Record<string, string>;
   consent: boolean;
@@ -41,205 +44,386 @@ type Routes = {
       cost: number;
       calls: number;
       active: number;
+      inputs: number;
+      outputs: number;
+      cached: number;
+      unpriced: number;
     }[];
   };
 };
 
 function label(p: Profile) {
+  const name = p.id === "system" ? "Системный профиль" : p.id;
   return p.model
-    ? [p.id, p.model, p.external ? "Внешняя" : "Локальная"].join(" · ")
-    : p.id + " · Нет подключения";
+    ? [p.model, name, p.external ? "Внешняя" : "Локальная"].join(" · ")
+    : name + " · Нет подключения";
 }
-function amount(value?: number) {
-  return value === undefined
-    ? "—"
-    : (value / 1_000_000).toLocaleString("ru", { maximumFractionDigits: 6 }) +
-        " ₸";
-}
-
-function Editor({
+function Diagnostics({
   data,
-  path,
-  onDone,
+  refresh,
+  loading,
 }: {
   data: Routes;
-  path: string;
-  onDone: () => void;
+  refresh: () => void;
+  loading: boolean;
 }) {
-  const { config, kinds, profiles } = data;
-  const [base, setBase] = useState(config.default);
-  const [overrides, setOverrides] = useState(config.overrides);
-  const [stop, setStop] = useState(config.stop);
-  const save = useMutation(onDone);
-  const options = (value: string, kind?: string) => (
-    <>
-      {kind && <option value="">Как у компании</option>}
+  const h = data.health;
+  const stats = [
+    ["В очереди", h.waiting],
+    ["Ждут свободного места", h.capacity],
+    ["Ждут сверки", h.held],
+    ["Истёк срок выполнения", h.expired],
+    ["Векторы базы знаний", h.vectors],
+    ["Поиск по словам вместо ИИ сегодня", h.fallback],
+  ] as const;
+  return (
+    <div className="ai-content">
+      <div className="ai-between">
+        <h3>Состояние компании</h3>
+        <button
+          className="text-button"
+          type="button"
+          onClick={refresh}
+          disabled={loading}
+        >
+          <RefreshCw size={15} />
+          {loading ? "Обновляем…" : "Обновить"}
+        </button>
+      </div>
+      {h.disputed > 0 && (
+        <p className="alert">
+          На платформе требуют сверки {h.disputed} операций. Затронутые аккаунты
+          — {h.blocked.join(", ")}.
+        </p>
+      )}
+      <dl className="ai-stats">
+        {stats.map(([key, n]) => (
+          <div key={key}>
+            <dt>{key}</dt>
+            <dd>{n}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3>Расходы компании сегодня</h3>
+      {!h.profiles.length && <p>Сегодня запросов ещё не было.</p>}
+      {h.profiles.map((p) => (
+        <div className="ai-detail" key={p.profile}>
+          <strong>{p.profile}</strong>
+          <span>Запросов · {p.calls}</span>
+          <span>В работе · {p.active}</span>
+          <b>Учтено · {amount(p.cost)}</b>
+          <span>
+            Токены · вход {p.inputs.toLocaleString("ru")} (из них из кэша{" "}
+            {p.cached.toLocaleString("ru")}) · выход{" "}
+            {p.outputs.toLocaleString("ru")}
+          </span>
+          {p.unpriced > 0 && <span>Ещё без суммы · {p.unpriced}</span>}
+        </div>
+      ))}
+      <h3>Бюджеты на все компании</h3>
+      <p>
+        Эти ограничения задаются на сервере и действуют суммарно для всех
+        компаний.
+      </p>
+      {data.profiles.map((p) => (
+        <div className="ai-detail" key={p.id}>
+          <strong>{label(p)}</strong>
+          {p.limits.parallel ? (
+            <>
+              <span>В день · {amount(p.limits.day_cap)}</span>
+              <span>В месяц · {amount(p.limits.month_cap)}</span>
+              <span>Одновременно · {p.limits.parallel}</span>
+            </>
+          ) : (
+            <span>Отдельных лимитов нет</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ModelSelect({
+  profiles,
+  value,
+  change,
+  kind,
+  title,
+}: {
+  profiles: Profile[];
+  value: string;
+  change: (value: string) => void;
+  kind?: string;
+  title: string;
+}) {
+  return (
+    <select
+      aria-label={title}
+      value={value}
+      onChange={(e) => change(e.target.value)}
+    >
+      {kind && <option value="">Основная модель</option>}
       <option value="off">Отключено</option>
       {value && value !== "off" && !profiles.some((p) => p.id === value) && (
         <option value={value} disabled>
           {value} · Профиль удалён
         </option>
       )}
-      {profiles.map((p) => (
-        <option
-          key={p.id}
-          value={p.id}
-          disabled={kind ? !p.prices[kind] : !Object.keys(p.prices).length}
-        >
-          {label(p)}
-        </option>
-      ))}
-    </>
+      {profiles.map((p) => {
+        const available = kind
+          ? kind in p.prices
+          : Object.keys(p.prices).length > 0;
+        return (
+          <option key={p.id} value={p.id} disabled={!available}>
+            {label(p)}
+            {p.economics &&
+              " · " + tokenRates(p.economics) + " за 1 млн (вход / выход)"}
+            {!available && p.model ? " · Недоступно" : ""}
+          </option>
+        );
+      })}
+    </select>
   );
+}
+
+function Editor({
+  data,
+  refresh,
+  loading,
+  submit,
+  busy,
+  error,
+  close,
+}: {
+  data: Routes;
+  refresh: () => void;
+  loading: boolean;
+  submit: (config: Config) => void;
+  busy: boolean;
+  error: string;
+  close: () => void;
+}) {
+  const { profiles, kinds, health } = data;
+  const [initial] = useState(data.config);
+  const [base, setBase] = useState(initial.default);
+  const [stop, setStop] = useState(initial.stop);
+  const [overrides, setOverrides] = useState(initial.overrides);
+  const [limits, setLimits] = useState(initial.limits);
+  const [tab, setTab] = useState<"settings" | "pricing" | "health">("settings");
+  const stale = initial.version !== data.config.version;
   function limit(key: string, title: string) {
     return (
       <input
-        aria-label={"Лимит · " + title}
         type="number"
-        name={"limit_" + key}
-        min="0"
-        step="1"
-        max="1000000"
-        placeholder="Без доп. лимита"
-        defaultValue={config.limits[key] ?? ""}
+        aria-label={"Месячный лимит · " + title}
+        min={0}
+        max={1000000}
+        step={1}
+        placeholder="Не задан"
+        value={limits[key] ?? ""}
+        onChange={(e) => {
+          const next = { ...limits };
+          if (e.target.value === "") delete next[key];
+          else next[key] = Number(e.target.value);
+          setLimits(next);
+        }}
       />
     );
   }
   return (
-    <form
-      className="auth-form"
-      style={{ minWidth: 0, overflowWrap: "anywhere" }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        const limits: Record<string, number> = {};
-        for (const k of ["company", ...Object.keys(kinds)]) {
-          const value = form.get("limit_" + k);
-          if (value !== null && value !== "") limits[k] = Number(value);
-        }
-        void save.run(() =>
-          api(path, {
-            version: config.version,
-            default: base,
-            stop,
-            limits,
-            overrides: Object.fromEntries(
-              Object.entries(overrides).filter(([, v]) => v),
-            ),
-          }),
-        );
-      }}
-    >
-      <label className="confirmation-check">
-        <input
-          type="checkbox"
-          checked={stop}
-          onChange={(e) => setStop(e.target.checked)}
-        />
-        Остановить ИИ компании
-      </label>
-      {stop && (
-        <p className="alert">
-          После сохранения новые вызовы и ожидающие задания будут заблокированы.
-          Уже начатые вызовы могут быть оплачены.
-        </p>
-      )}
-      <label>
-        Основная модель
-        <select
-          style={{ minWidth: 0, width: "100%" }}
-          value={base}
-          onChange={(e) => setBase(e.target.value)}
+    <>
+      <div className="ai-tabs">
+        <button
+          type="button"
+          aria-pressed={tab === "settings"}
+          onClick={() => setTab("settings")}
         >
-          {options(base)}
-        </select>
-      </label>
-      {!profiles.some((p) => Object.keys(p.prices).length) && (
+          Модели и лимиты
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "pricing"}
+          onClick={() => setTab("pricing")}
+        >
+          Цены и наценка
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "health"}
+          onClick={() => setTab("health")}
+        >
+          Диагностика и расходы
+        </button>
+      </div>
+      {health.stopped && (
         <p className="alert">
-          Нет доступных моделей. Настройте на сервере профили и тарифы ИИ.
+          Расходы на ИИ остановлены на всей платформе. Проверьте финансовую
+          сверку.
         </p>
       )}
-      <label>
-        Лимит компании в кредитах на месяц{limit("company", "Компания")}
-      </label>
-      <span className="small muted">
-        Пустое поле сохраняет действующие ограничения центра. Ноль блокирует
-        расход. Назначение модели не включает агента. Внешняя обработка{" "}
-        {data.consent ? "разрешена центром" : "требует согласия центра"}.
-      </span>
-      <details>
-        <summary>Бюджеты профилей на все компании</summary>
-        {profiles.map((p) => (
-          <p key={p.id} className="small">
-            <strong>{label(p)}</strong>
-            <br />
-            {p.limits.parallel ? (
-              <>
-                День · {amount(p.limits.day_cap)} · Месяц ·{" "}
-                {amount(p.limits.month_cap)} · Одновременно ·{" "}
-                {p.limits.parallel}
-              </>
-            ) : (
-              "Отдельные лимиты профиля не настроены"
-            )}
-          </p>
-        ))}
-      </details>
-      <h3>Модели и месячные лимиты агентов</h3>
-      <span className="small muted">
-        Заполнение карточки и задачи используют авторазбор. Ожидающие задания
-        сохраняют исходный профиль. Отключение отменяет их до следующего вызова.
-      </span>
-      {Object.entries(kinds).map(([key, title]) => {
-        const selected = overrides[key] || base;
-        const p = profiles.find((item) => item.id === selected);
-        const price = p?.prices[key];
-        return (
-          <div key={key} style={{ minWidth: 0 }}>
-            <strong>{title}</strong>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "minmax(0, 1fr) minmax(0, 36%)",
-                gap: 8,
-                marginBlock: 6,
-              }}
-            >
-              <select
-                style={{ width: "100%", minWidth: 0 }}
-                aria-label={title}
-                value={overrides[key] ?? ""}
-                onChange={(e) =>
-                  setOverrides({ ...overrides, [key]: e.target.value })
-                }
-              >
-                {options(overrides[key], key)}
-              </select>
-              {limit(key, title)}
+      {tab === "pricing" ? (
+        <Pricing
+          profiles={profiles}
+          catalog={data.catalog}
+          minimum={data.minimum_multiplier}
+          selected={base}
+          choose={(id) => {
+            setBase(id);
+            setTab("settings");
+          }}
+        />
+      ) : tab === "health" ? (
+        <Diagnostics data={data} refresh={refresh} loading={loading} />
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit({
+              version: initial.version,
+              default: base,
+              stop,
+              limits,
+              overrides: Object.fromEntries(
+                Object.entries(overrides).filter(([, v]) => v),
+              ),
+            });
+          }}
+        >
+          <div className="ai-content">
+            <div className="ai-between">
+              <h3>Общие настройки</h3>
+              <label className="ai-pause">
+                <input
+                  type="checkbox"
+                  checked={stop}
+                  onChange={(e) => setStop(e.target.checked)}
+                />
+                Приостановить ИИ
+              </label>
             </div>
-            <span className="small muted">
-              {stop || selected === "off" ? (
-                "Отключено"
-              ) : !price ? (
-                "Нет совместимой модели или тарифа"
-              ) : (
-                <>
-                  {p?.model} · до {price} кр.
-                  {key === "call" && p?.limits.parallel
-                    ? " за первую минуту"
-                    : ""}
-                  {p?.external && !data.consent ? " · Нет согласия" : ""}
-                </>
-              )}
-            </span>
+            {stop && (
+              <p className="alert">
+                После сохранения новые и ожидающие задания будут заблокированы.
+                Начатые запросы могут быть оплачены.
+              </p>
+            )}
+            <div className="ai-defaults">
+              <label>
+                Основная модель
+                <ModelSelect
+                  title="Основная модель"
+                  profiles={profiles}
+                  value={base}
+                  change={setBase}
+                />
+              </label>
+              <label>
+                Кредиты на месяц · вся компания{limit("company", "Компания")}
+              </label>
+            </div>
+            <PriceExample profile={profiles.find((p) => p.id === base)} />
+            {!profiles.some((p) => Object.keys(p.prices).length) && (
+              <p className="alert">
+                Доступных моделей нет.{" "}
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setTab("pricing")}
+                >
+                  Сравнить цены моделей
+                </button>
+              </p>
+            )}
+            <p className="ai-info">
+              {data.consent
+                ? "Компания разрешила обработку во внешних моделях."
+                : "Внешние модели заработают после согласия компании на передачу данных."}{" "}
+              Выбор модели сам по себе не включает помощника в CRM.
+            </p>
+            <h3>Настройки по задачам</h3>
+            <p>
+              Можно выбрать отдельную модель для каждой задачи. Авторазбор также
+              заполняет карточку и создаёт задачи. Пустой лимит оставляет
+              ограничения компании, а 0 запрещает расход.
+            </p>
+            <div className="ai-row ai-heading" aria-hidden="true">
+              <span>Задача и стоимость</span>
+              <span>Модель</span>
+              <span>Кредитов в месяц</span>
+            </div>
+            {Object.entries(kinds).map(([key, title]) => {
+              const selected = overrides[key] || base;
+              const p = profiles.find((item) => item.id === selected);
+              const price = p?.prices[key];
+              const reason = stop
+                ? "ИИ приостановлен"
+                : selected === "off"
+                  ? "Отключено"
+                  : limits.company === 0 || limits[key] === 0
+                    ? "Лимит равен нулю"
+                    : price === undefined
+                      ? "Нет модели или тарифа для задачи"
+                      : p?.external && !data.consent
+                        ? "Нет согласия на внешнюю обработку"
+                        : "";
+              return (
+                <div className="ai-row" key={key}>
+                  <div>
+                    <strong>{title}</strong>
+                    <small className={reason ? "ai-reason" : ""}>
+                      {reason ||
+                        `${p?.model} · до ${price} кр.${key === "call" && p?.audio_minute ? " за первую минуту" : ""}`}
+                    </small>
+                  </div>
+                  <ModelSelect
+                    title={title}
+                    kind={key}
+                    profiles={profiles}
+                    value={overrides[key] ?? ""}
+                    change={(value) =>
+                      setOverrides({ ...overrides, [key]: value })
+                    }
+                  />
+                  <label>
+                    <span>Кредитов в месяц</span>
+                    {limit(key, title)}
+                  </label>
+                </div>
+              );
+            })}
+            <p>
+              При смене модели задания в очереди сохраняют прежний профиль.
+              Отключение задачи отменяет ожидающие вызовы.
+            </p>
           </div>
-        );
-      })}
-      <ErrorAlert message={save.error} />
-      <button className="button primary" disabled={save.busy}>
-        {save.busy ? "Сохраняем…" : "Сохранить маршруты"}
-      </button>
-    </form>
+          <footer>
+            {stale ? (
+              <p className="alert">
+                Настройки изменились. Закройте окно и откройте его заново.
+              </p>
+            ) : (
+              <ErrorAlert message={error} />
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="button secondary"
+                onClick={close}
+                disabled={busy}
+              >
+                Отмена
+              </button>
+              <button
+                className="button primary"
+                disabled={busy || loading || stale}
+              >
+                {busy ? "Сохраняем…" : "Сохранить настройки"}
+              </button>
+            </div>
+          </footer>
+        </form>
+      )}
+    </>
   );
 }
 
@@ -254,54 +438,26 @@ export function AIRouter({
 }) {
   const path = "platform/companies/" + company.id + "/ai-router";
   const routes = useResource<Routes>(path);
+  const save = useMutation(onDone);
   return (
-    <Dialog title="AI Router" onClose={onClose}>
-      <p className="card-intro">{company.name}</p>
-      {routes.error ? (
+    <Dialog title="Настройки ИИ" onClose={() => !save.busy && onClose()}>
+      <div className="ai-router">
+        <strong className="ai-company">{company.name}</strong>
         <ErrorAlert message={routes.error} onRetry={routes.reload} />
-      ) : routes.data ? (
-        <>
-          <section aria-label="Диагностика ИИ">
-            {routes.data.health.stopped && (
-              <p className="alert">
-                Платформа остановила расход ИИ. Проверьте финансовую сверку.
-              </p>
-            )}
-            {routes.data.health.disputed > 0 && (
-              <p className="alert">
-                На сверке по платформе · {routes.data.health.disputed}. Аккаунты
-                · {routes.data.health.blocked.join(", ")}
-              </p>
-            )}
-            <strong>Очередь компании · {routes.data.health.waiting}</strong>
-            <p>
-              Ожидают слот · {routes.data.health.capacity} · Сверку ·{" "}
-              {routes.data.health.held} · Просрочено аренд ·{" "}
-              {routes.data.health.expired}
-            </p>
-            <p>
-              Векторов в базе · {routes.data.health.vectors} · Переходов на
-              поиск по словам сегодня · {routes.data.health.fallback}
-            </p>
-            {routes.data.health.profiles.map((p) => (
-              <p key={p.profile}>
-                {p.profile} · вызовов сегодня {p.calls} · выполняется {p.active}{" "}
-                · расход {amount(p.cost)}
-              </p>
-            ))}
-            <button
-              className="text-button"
-              type="button"
-              onClick={routes.reload}
-            >
-              Обновить состояние
-            </button>
-          </section>
-          <Editor data={routes.data} path={path} onDone={onDone} />
-        </>
-      ) : (
-        <LoadingState />
-      )}
+        {routes.data ? (
+          <Editor
+            data={routes.data}
+            refresh={routes.reload}
+            loading={routes.loading}
+            submit={(config) => void save.run(() => api(path, config))}
+            busy={save.busy}
+            error={save.error}
+            close={onClose}
+          />
+        ) : (
+          !routes.error && <LoadingState />
+        )}
+      </div>
     </Dialog>
   );
 }

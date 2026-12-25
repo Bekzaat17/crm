@@ -28,6 +28,54 @@ class PlatformTests(TestCase):
             f"/api/{path}/", data=json.dumps(data), content_type="application/json"
         )
 
+    def test_manage_company(self):
+        from crm.notifications.models import OutboundMessage
+
+        self.post(
+            "platform/companies", {"name": "Центр", "owner_email": "test@example.test"}
+        )
+        org = Organization.objects.get()
+        path = f"platform/companies/{org.pk}"
+        other = Client()
+        other.force_login(
+            User.objects.create_user(
+                email="staff@example.test", password=PASSWORD, name="Сотрудник"
+            )
+        )
+        rename = {"name": " Новый ", "previous_name": org.name}
+        self.assertEqual(self.post(path + "/rename", rename, other).status_code, 403)
+        self.assertEqual(
+            self.post(path + "/delete", {"confirmation": org.name}, other).status_code,
+            403,
+        )
+        self.assertEqual(self.post(path + "/rename", rename).status_code, 200)
+        self.assertTrue(org.audit_events.filter(action="organization.renamed").exists())
+        self.assertEqual(self.post(path + "/rename", rename).status_code, 409)
+        self.assertEqual(
+            self.post(path + "/delete", {"confirmation": org.name}).status_code, 400
+        )
+        self.post("platform/companies", {"name": "Другой"})
+        self.assertEqual(
+            self.post(path + "/delete", {"confirmation": "Новый"}).status_code, 200
+        )
+        self.assertEqual(Organization.objects.get().name, "Другой")
+        self.assertFalse(Invitation.objects.exists())
+        self.assertTrue(
+            OutboundMessage.objects.filter(status="cancelled", body="").exists()
+        )
+
+    def test_preserve_company_with_clients(self):
+        from crm.sales.models import Client as Customer
+
+        self.post("platform/companies", {"name": "Центр"})
+        org = Organization.objects.get()
+        Customer.objects.create(organization=org, created_by=self.admin, name="Тест")
+        response = self.post(
+            f"platform/companies/{org.pk}/delete", {"confirmation": org.name}
+        )
+        self.assertEqual(response.status_code, 409)
+        self.assertTrue(Customer.objects.exists())
+
     def test_registration_endpoints_are_gone(self):
         self.assertEqual(self.post("auth/register", {}).status_code, 404)
         self.assertEqual(self.post("auth/verify", {}).status_code, 404)
