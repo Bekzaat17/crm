@@ -10,6 +10,7 @@ from django.core.mail import send_mail
 
 from crm.core.errors import ApiError
 
+from .email_html import render_email
 from .models import OutboundMessage, PushSubscription, TelegramLink
 from .services import telegram_configured, webpush_configured
 from .telegram import TelegramClient, TelegramError, default_client
@@ -42,7 +43,11 @@ class EmailChannel:
         recipient = message.address or (message.user.email if message.user else "")
         try:
             send_mail(
-                content.subject, content.body, settings.DEFAULT_FROM_EMAIL, [recipient]
+                content.subject,
+                content.body,
+                settings.DEFAULT_FROM_EMAIL,
+                [recipient],
+                html_message=render_email(message.kind, content),
             )
         except (smtplib.SMTPException, OSError):
             raise DeliveryError("smtp_unavailable") from None

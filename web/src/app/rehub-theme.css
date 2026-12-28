@@ -707,7 +707,7 @@ th,
   gap: 10px;
 }
 
-@media (max-width: 1150px) {
+@container (max-width: 860px) {
   /* Стрелки слева столбиком, поля этапа — в три строки. */
   .stage-row {
     grid-template-columns: 32px minmax(0, 1fr);
@@ -1944,5 +1944,25 @@ h3:has(> .subtle-pill) {
   .sales-toolbar .segmented[aria-label="Раздел воронки"] button {
     min-height: 38px;
     padding-inline: 4px;
+  }
+}
+
+.sales-toolbar.aftercare-filters {
+  margin-block: 22px 12px;
+}
+.aftercare-filters + .sales-hint {
+  margin-bottom: 20px;
+}
+.kpi-grid .kpi {
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+@media (max-width: 480px) {
+  .kpi-grid .kpi {
+    padding: 14px;
+    gap: 6px;
+  }
+  .kpi-grid {
+    gap: 10px;
   }
 }

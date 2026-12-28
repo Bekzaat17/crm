@@ -323,8 +323,10 @@ export function LeadAssistant({
                   )
                 }
               >
-                Разобрать историю · до {settings.budget.prices.analysis ?? "—"}{" "}
-                кр.
+                Разобрать историю ·{" "}
+                {settings.budget.prices.analysis != null
+                  ? "до " + settings.budget.prices.analysis + " кр."
+                  : "стоимость не задана"}
               </button>
             )}
             {settings.features.quality && (
@@ -343,8 +345,10 @@ export function LeadAssistant({
                   )
                 }
               >
-                Контроль качества · до {settings.budget.prices.quality ?? "—"}{" "}
-                кр.
+                Контроль качества ·{" "}
+                {settings.budget.prices.quality != null
+                  ? "до " + settings.budget.prices.quality + " кр."
+                  : "стоимость не задана"}
               </button>
             )}
             {settings.can_analyze_calls && (
@@ -357,7 +361,9 @@ export function LeadAssistant({
                   Разобрать запись звонка ·{" "}
                   {settings.call_metered
                     ? "по длительности"
-                    : settings.budget.prices.call + " кр."}
+                    : settings.budget.prices.call == null
+                      ? "стоимость не задана"
+                      : settings.budget.prices.call + " кр."}
                 </button>
                 <input
                   ref={fileInput}

@@ -1,51 +1,147 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import "./settings.css";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Building2,
+  ListFilter,
+  Tags,
+  Inbox,
+  Workflow,
+  ChartNoAxesCombined,
+  Sparkles,
+  Hospital,
+  Bell,
+  Puzzle,
+  type LucideIcon,
+} from "lucide-react";
 import type { Perm } from "@/lib/types";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useCompany } from "@/components/workspace/company-context";
 
-const TABS: { path: string; label: string; perm?: Perm }[] = [
-  { path: "", label: "Компания и филиалы" },
-  { path: "/pipeline", label: "Этапы воронки", perm: "manage_pipeline" },
-  { path: "/sources", label: "Источники", perm: "manage_pipeline" },
-  { path: "/intake", label: "Приём заявок", perm: "manage_intake" },
-  { path: "/scenarios", label: "Сценарии", perm: "manage_automation" },
-  { path: "/usage", label: "Расходы ИИ", perm: "view_all_leads" },
-  { path: "/assistant", label: "ИИ и кредиты", perm: "manage_ai" },
-  { path: "/centers", label: "Центры RehubPro", perm: "manage_centers" },
-  { path: "/notifications", label: "Уведомления" },
-  { path: "/extension", label: "Расширение браузера" },
+type Section = { path: string; label: string; perm?: Perm; icon: LucideIcon };
+const groups: { title: string; items: Section[] }[] = [
+  {
+    title: "Компания",
+    items: [
+      { path: "", label: "Филиалы", icon: Building2 },
+      {
+        path: "/centers",
+        label: "Центры RehubPro",
+        perm: "manage_centers",
+        icon: Hospital,
+      },
+      { path: "/notifications", label: "Уведомления", icon: Bell },
+      { path: "/extension", label: "Расширение браузера", icon: Puzzle },
+    ],
+  },
+  {
+    title: "Работа с заявками",
+    items: [
+      {
+        path: "/intake",
+        label: "Приём заявок",
+        perm: "manage_intake",
+        icon: Inbox,
+      },
+      {
+        path: "/pipeline",
+        label: "Этапы воронки",
+        perm: "manage_pipeline",
+        icon: ListFilter,
+      },
+      {
+        path: "/sources",
+        label: "Источники",
+        perm: "manage_pipeline",
+        icon: Tags,
+      },
+      {
+        path: "/scenarios",
+        label: "Сценарии",
+        perm: "manage_automation",
+        icon: Workflow,
+      },
+    ],
+  },
+  {
+    title: "Искусственный интеллект",
+    items: [
+      {
+        path: "/assistant",
+        label: "ИИ и кредиты",
+        perm: "manage_ai",
+        icon: Sparkles,
+      },
+      {
+        path: "/usage",
+        label: "Расходы ИИ",
+        perm: "view_all_leads",
+        icon: ChartNoAxesCombined,
+      },
+    ],
+  },
 ];
 
 export function SettingsTabs({ children }: { children: React.ReactNode }) {
   const { base, can, organization } = useCompany();
   const pathname = usePathname();
-  const settings = `${base}/settings`;
+  const router = useRouter();
+  const settings = base + "/settings";
+  const visible = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => !item.perm || can(item.perm)),
+    }))
+    .filter((group) => group.items.length);
   return (
     <>
-      <PageHeading
-        eyebrow={organization.name}
-        title="Настройки"
-        description="Компания, воронка, приём заявок, сценарии, ИИ и уведомления."
-      />
-      <nav className="tabs" aria-label="Разделы настроек">
-        {TABS.filter((t) => !t.perm || can(t.perm)).map((tab) => {
-          const href = `${settings}${tab.path}`;
-          const active = pathname === href;
-          return (
-            <Link
-              key={tab.path}
-              href={href}
-              className={`tab ${active ? "active" : ""}`}
-              aria-current={active ? "page" : undefined}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </nav>
-      {children}
+      <PageHeading eyebrow={organization.name} title="Настройки" />
+      <div className="settings-layout">
+        <nav className="settings-menu" aria-label="Разделы настроек">
+          {visible.map((group) => (
+            <div key={group.title}>
+              <h2>{group.title}</h2>
+              {group.items.map(({ path, label, icon: Icon }) => (
+                <Link
+                  key={path}
+                  href={settings + path}
+                  aria-current={
+                    pathname === settings + path ? "page" : undefined
+                  }
+                >
+                  <Icon size={16} aria-hidden />
+                  {label}
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <select
+          className="settings-picker"
+          aria-label="Раздел настроек"
+          value={pathname}
+          onChange={(e) => router.push(e.target.value)}
+        >
+          {!visible.some((g) =>
+            g.items.some((t) => settings + t.path === pathname),
+          ) && (
+            <option value={pathname} disabled>
+              Выберите раздел
+            </option>
+          )}
+          {visible.map((g) => (
+            <optgroup label={g.title} key={g.title}>
+              {g.items.map((t) => (
+                <option key={t.path} value={settings + t.path}>
+                  {t.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <div className="settings-body">{children}</div>
+      </div>
     </>
   );
 }

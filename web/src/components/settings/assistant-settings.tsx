@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { AgentBuilder, agents } from "./agent-builder";
 import { libraryData } from "./knowledge-tools";
 import { api, upload } from "@/lib/api";
@@ -69,7 +70,11 @@ export function AssistantSettings() {
     root + "/assistant/summary",
   );
   const generate = useMutation(report.reload);
-  const save = useMutation(info.reload);
+  const [saved, setSaved] = useState(false);
+  const save = useMutation(() => {
+    setSaved(true);
+    info.reload();
+  });
   const data = info.data;
   if (!data)
     return info.error ? (
@@ -78,30 +83,36 @@ export function AssistantSettings() {
       <LoadingState />
     );
   const { budget } = data;
+  function price(key: string) {
+    const amount = budget.prices[key];
+    return !data?.allowed.includes(key)
+      ? "Недоступно по тарифу"
+      : amount == null
+        ? "Стоимость не задана"
+        : "До " + amount + " кр. за запрос";
+  }
   return (
-    <article className="card">
+    <article className="card ai-settings">
       <div className="section-title">
         <h2>ИИ и кредиты</h2>
         <strong className="subtle-pill">
-          Доступно {budget.balance.toLocaleString("ru")} кр.
+          Баланс {budget.balance.toLocaleString("ru")} кр.
         </strong>
       </div>
       <p className="card-intro">
-        До запуска резервируем верхнюю стоимость. Учитываем обработанные этапы,
-        даже если следующий этап завершился ошибкой. Неиспользованные кредиты
-        возвращаем. Если подтверждение не пришло, резерв остаётся до сверки.
-        Подробности в разделе «Расходы ИИ».
-      </p>
-      <p>
         {data.configured
-          ? "Провайдер · " + data.provider
-          : "Провайдер пока не подключён. Можно настроить лимиты заранее. Запросы к ИИ не выполняются."}
+          ? "Провайдер · " + data.provider + "."
+          : "Провайдер не подключён. Можно заранее задать лимиты."}
+        {data.external &&
+          " Для внешнего ИИ может потребоваться оплаченный пакет."}
       </p>
       <form
         className="auth-form"
         key={data.version}
+        onChange={() => setSaved(false)}
         onSubmit={(event) => {
           event.preventDefault();
+          setSaved(false);
           const values = new FormData(event.currentTarget);
           const limits = Object.fromEntries(
             scopes.map(([key]) => [
@@ -117,7 +128,11 @@ export function AssistantSettings() {
                 ...limits,
                 features: Object.fromEntries(
                   Object.keys({ ...features, ...agents })
-                    .filter((k) => !["analysis", "draft"].includes(k))
+                    .filter(
+                      (k) =>
+                        data.allowed.includes(k) &&
+                        !["analysis", "draft"].includes(k),
+                    )
                     .map((k) => [k, values.has("feature_" + k)]),
                 ),
                 feature_limits: Object.fromEntries(
@@ -126,14 +141,36 @@ export function AssistantSettings() {
                     .map((k) => [k, Number(values.get("limit_" + k))]),
                 ),
                 knowledge: JSON.parse(String(values.get("knowledge") ?? "[]")),
-                enabled: values.has("enabled"),
-                consultant_enabled: values.has("consultant_enabled"),
+                enabled: data.allowed.includes("analysis")
+                  ? values.has("enabled")
+                  : data.enabled,
+                consultant_enabled: data.allowed.includes("draft")
+                  ? values.has("consultant_enabled")
+                  : data.consultant_enabled,
                 allow_external: values.has("allow_external"),
               }),
             ),
           );
         }}
       >
+        {(data.external || data.allow_external) && (
+          <div className="ai-consent">
+            <p>
+              Скрываем известные имена и контакты перед отправкой текста
+              провайдеру. Другие чувствительные сведения могут остаться. Аудио
+              передаётся целиком.
+            </p>
+            <label className="confirmation-check">
+              <input
+                type="checkbox"
+                name="allow_external"
+                defaultChecked={data.allow_external}
+              />
+              Разрешаю внешнюю обработку данных при наличии необходимых согласий
+            </label>
+          </div>
+        )}
+        <h3>Помощь менеджеру</h3>
         <label className="confirmation-check">
           <input
             type="checkbox"
@@ -144,8 +181,8 @@ export function AssistantSettings() {
           Ассистент менеджера
         </label>
         <span className="small muted">
-          Разбор истории и предложения по карточке · до{" "}
-          {budget.prices.analysis ?? "—"} кр.
+          Разбирает историю обращения и предлагает следующий шаг.{" "}
+          <span className="ai-price">{price("analysis")}</span>
         </span>
         <label className="confirmation-check">
           <input
@@ -157,58 +194,50 @@ export function AssistantSettings() {
           Черновики в расширении и WhatsApp в CRM
         </label>
         <span className="small muted">
-          Черновик ответа · до {budget.prices.draft ?? "—"} кр. Менеджер
-          проверяет и отправляет вручную.
+          Менеджер проверяет и отправляет ответ вручную.{" "}
+          <span className="ai-price">{price("draft")}</span>
         </span>
-        <AgentBuilder data={data} />
-        <h3>Дополнительные функции</h3>
-        {Object.entries(features)
-          .filter(([k]) => !["analysis", "draft"].includes(k))
-          .map(([k, label]) => (
-            <label className="confirmation-check" key={k}>
-              <input
-                type="checkbox"
-                name={"feature_" + k}
-                disabled={!data.allowed.includes(k)}
-                defaultChecked={
-                  data.features[k] ??
-                  ((k === "fill" && !data.external) ||
-                    (k === "call" && data.can_analyze_calls))
-                }
-              />
-              {label}
-              {!data.allowed.includes(k)
-                ? " · Недоступно по тарифу"
-                : k === "auto"
-                  ? " · Без ИИ, включите также у номера"
-                  : k === "fill"
-                    ? " · Бесплатно"
-                    : k === "call" && data.call_metered
-                      ? " · За каждую начатую минуту, до 25 минут"
-                      : " · До " + (budget.prices[k] ?? "—") + " кр."}
-            </label>
-          ))}
-        {(data.external || data.allow_external) && (
-          <>
-            <p className="alert">
-              Перед отправкой текста скрываем известные имена и контакты. В
-              тексте могут остаться чувствительные сведения. Аудио для
-              расшифровки передаётся целиком.
-            </p>
-            <label className="confirmation-check">
-              <input
-                type="checkbox"
-                name="allow_external"
-                defaultChecked={data.allow_external}
-              />
-              Разрешаю внешнюю обработку данных при наличии необходимых согласий
-            </label>
-          </>
-        )}
+        <details>
+          <summary>Агенты и база знаний</summary>
+          <div className="auth-form">
+            <AgentBuilder data={data} />
+          </div>
+        </details>
+        <details>
+          <summary>Звонки, отчёты и автоматизация</summary>
+          <div className="auth-form">
+            {Object.entries(features)
+              .filter(([k]) => !["analysis", "draft"].includes(k))
+              .map(([k, label]) => (
+                <label className="confirmation-check" key={k}>
+                  <input
+                    type="checkbox"
+                    name={"feature_" + k}
+                    disabled={!data.allowed.includes(k)}
+                    defaultChecked={
+                      data.features[k] ??
+                      ((k === "fill" && !data.external) ||
+                        (k === "call" && data.can_analyze_calls))
+                    }
+                  />
+                  {label}
+                  {!data.allowed.includes(k)
+                    ? " · Недоступно по тарифу"
+                    : k === "auto"
+                      ? " · Без ИИ, включите также у номера"
+                      : k === "fill"
+                        ? " · Бесплатно"
+                        : k === "call" && data.call_metered
+                          ? " · За каждую начатую минуту, до 25 минут"
+                          : " · " + price(k)}
+                </label>
+              ))}
+          </div>
+        </details>
         <h3>Месячные лимиты в кредитах</h3>
         <span className="small muted">
-          Месяц по времени Алматы. Суммы включают резервы. Ноль блокирует новые
-          запросы.
+          Учитываем резервы. Лимиты обновляются в начале месяца по времени
+          Алматы. Чтобы запретить новые запросы, укажите 0.
         </span>
         <div className="form-grid">
           <Usage budget={budget} />
@@ -233,10 +262,20 @@ export function AssistantSettings() {
               ))}
           </div>
         </details>
-        <ErrorAlert message={save.error || info.error} />
-        <button className="button primary" disabled={save.busy || info.loading}>
-          {save.busy ? "Сохраняем…" : "Сохранить настройки"}
-        </button>
+        <div className="ai-save">
+          <ErrorAlert message={save.error || info.error} />
+          <button
+            className="button primary"
+            disabled={save.busy || info.loading}
+          >
+            {save.busy ? "Сохраняем…" : "Сохранить настройки"}
+          </button>
+          {saved && (
+            <span role="status" className="small">
+              Настройки сохранены
+            </span>
+          )}
+        </div>
       </form>
       {data.features.summary && (
         <section className="sales-section">
@@ -253,7 +292,7 @@ export function AssistantSettings() {
               )
             }
           >
-            Создать сводку · до {budget.prices.summary} кр.
+            Создать сводку · {price("summary")}
           </button>
           <button className="text-button" onClick={report.reload}>
             Обновить
@@ -268,7 +307,13 @@ export function AssistantSettings() {
         </section>
       )}
       <details>
-        <summary>Пополнение и последние операции</summary>
+        <summary>Как списываются кредиты и как пополнить баланс</summary>
+        <p>
+          До запуска резервируем максимальную стоимость. Списываем за
+          обработанные этапы, даже если следующий этап завершился ошибкой.
+          Остаток возвращаем. Без подтверждения резерв сохраняется до сверки.
+          Детали есть в разделе «Расходы ИИ».
+        </p>
         <p>
           Пробные 100 кредитов начисляются один раз. Для внешнего ИИ может
           потребоваться оплаченный пакет. Для пополнения обратитесь к

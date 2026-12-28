@@ -53,7 +53,7 @@ export function AftercarePage() {
         description={item?.description}
       />
       <Tiles counts={cases.counts as Counts} />
-      <div className="sales-toolbar">
+      <div className="sales-toolbar aftercare-filters">
         <label className="sr-only" htmlFor="aftercare-status">
           Статус сопровождения
         </label>
@@ -79,8 +79,22 @@ export function AftercarePage() {
         <LoadingState />
       ) : !cases.items.length ? (
         <div className="card empty-state">
-          <h3>Здесь пока пусто</h3>
-          <p>Отметьте выписку в карточке поступившего клиента.</p>
+          <h3>
+            {status === "all"
+              ? "Выпускников пока нет"
+              : "Нет выпускников с выбранным статусом"}
+          </h3>
+          {status === "all" ? (
+            <p>Отметьте выписку в карточке поступившего клиента.</p>
+          ) : (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setStatus("all")}
+            >
+              Показать всех выпускников
+            </button>
+          )}
         </div>
       ) : (
         <div className="card">

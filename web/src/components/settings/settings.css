@@ -1,0 +1,178 @@
+.settings-layout {
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.settings-menu {
+  position: sticky;
+  top: 84px;
+  max-height: calc(100dvh - 104px);
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 10px;
+}
+.settings-menu h2 {
+  font-size: 11px;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 6px 10px 8px;
+}
+.settings-menu div + div {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.settings-menu a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+}
+.settings-menu a:hover {
+  background: var(--canvas);
+}
+.settings-menu a[aria-current] {
+  background: var(--primary-tint);
+  color: var(--primary-hover);
+  font-weight: 650;
+}
+.settings-layout .settings-picker {
+  display: none;
+}
+.settings-body {
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.settings-body > .sales-section:first-child {
+  margin-top: 0;
+}
+@media (max-width: 1100px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .settings-menu {
+    display: none;
+  }
+  .settings-layout .settings-picker {
+    display: block;
+    width: 100%;
+    font-weight: 600;
+    color: var(--primary-dark);
+  }
+}
+.ai-settings .auth-form {
+  gap: 16px;
+}
+.ai-settings .confirmation-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.5;
+  font-size: 14px;
+  color: var(--ink);
+}
+.ai-settings .confirmation-check input {
+  flex: none;
+  margin: 2px 0 0;
+}
+.ai-settings .confirmation-check + .small {
+  margin-top: -12px;
+  padding-left: 26px;
+}
+.ai-settings .small,
+.ai-settings details p {
+  line-height: 1.55;
+}
+.ai-settings details {
+  border: 1px solid var(--line);
+  padding: 14px 16px;
+  border-radius: 10px;
+  min-width: 0;
+}
+.ai-settings summary {
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 14px;
+  color: var(--primary-dark);
+}
+.ai-settings details[open] > summary {
+  margin-bottom: 16px;
+}
+.ai-settings .ai-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--surface);
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.ai-settings .ai-save .alert {
+  width: 100%;
+}
+.ai-settings .ai-save button {
+  width: auto;
+}
+.ai-settings .section-title {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ai-settings .ai-price {
+  color: var(--primary-dark);
+  font-weight: 500;
+}
+@container (max-width:600px) {
+  .settings-body .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-settings details {
+    padding: 12px;
+  }
+  .ai-settings .ai-save button {
+    width: 100%;
+  }
+}
+.ai-settings .ai-consent {
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+}
+.ai-settings .ai-consent p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ai-settings .auth-form h3 {
+  margin: 4px 0 0;
+}
+.ai-settings .auth-form :is(input, select, textarea, summary) {
+  scroll-margin-block: 100px;
+}
+.ai-settings .ai-save {
+  box-shadow: 0 -10px 10px var(--surface);
+}
+.ai-settings .section-title .subtle-pill {
+  background: var(--primary-tint);
+  color: var(--primary-dark);
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.ai-settings .card-intro,
+.ai-settings .small {
+  font-size: 13px;
+}

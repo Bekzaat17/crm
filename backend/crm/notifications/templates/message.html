@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · RehubPro CRM</title>
+  <style>
+    @media only screen and (max-width: 520px) {
+      .outer { padding: 16px 10px !important; }
+      .panel { padding: 24px 20px !important; }
+      h1 { font-size: 23px !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;background:#f4f6fb;color:#101b36;font-family:Arial,sans-serif">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" bgcolor="#f4f6fb">
+    <tr><td align="center" class="outer" style="padding:44px 16px">
+      <table role="presentation" cellspacing="0" cellpadding="0" width="100%" style="max-width:560px;table-layout:fixed">
+        <tr><td style="padding:0 0 22px 4px;font-size:25px;letter-spacing:-1px">
+          <img src="{{ logo }}" alt="" width="38" height="38" style="vertical-align:middle;margin-right:8px">
+          <b>rehub</b>pro <span style="font-size:12px;font-weight:bold;color:#245cdc;letter-spacing:1px">CRM</span>
+        </td></tr>
+        <tr><td bgcolor="#ffffff" class="panel" style="padding:34px 36px;border:1px solid #e0e6ef;border-radius:16px;overflow-wrap:anywhere">
+          <h1 style="margin:0 0 16px;font-size:27px;line-height:1.25;letter-spacing:-.6px">{{ title }}</h1>
+          <p style="margin:0;color:#435371;font-size:16px;line-height:1.6">{{ body }}</p>
+          {% if url %}
+          <table role="presentation" cellspacing="0" cellpadding="0" style="margin-top:26px">
+            <tr><td bgcolor="#2563eb" style="border-radius:9px;mso-padding-alt:14px 22px">
+              <a href="{{ url }}" style="display:inline-block;color:#fff;text-decoration:none;padding:14px 22px;font-weight:bold;font-size:15px">{{ action }} &nbsp;→</a>
+            </td></tr>
+          </table>
+          {% endif %}
+          {% if private_link %}
+          <p style="margin:26px 0 6px;padding-top:20px;border-top:1px solid #e5e9f0;color:#52627b;font-size:13px;line-height:1.5">Если кнопка не открывается, скопируйте ссылку в браузер.</p>
+          <a href="{{ url }}" style="display:block;font-size:12px;line-height:1.55;word-break:break-all;overflow-wrap:anywhere;color:#245cdc">{{ url }}</a>
+          {% endif %}
+        </td></tr>
+        <tr><td style="padding:20px 6px;font-size:13px;line-height:1.6;color:#576784">
+          {% if private_link %}Не пересылайте ссылку другим людям. Если вы не ожидали этого письма, просто проигнорируйте его.{% else %}Настроить получение писем можно в разделе «Уведомления» в RehubPro CRM.{% endif %}
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>
