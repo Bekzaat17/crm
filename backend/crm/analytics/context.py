@@ -83,7 +83,7 @@ class ReportContext:
                 created_at=F("lead__created_at"),
                 source=F("lead__source"),
                 assignee_id=F("lead__assignee_id"),
-                reason=F("lead__refusal_reason"),
+                reason=F("refusal_reason"),
             )
         )
         for change in changes:

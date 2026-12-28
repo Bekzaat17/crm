@@ -52,62 +52,64 @@ export function LeadActivity({
   return (
     <>
       <ErrorAlert message={error} />
-      {!!lead.tasks?.length && (
-        <details className="card sales-section optional-panel">
-          <summary>Открытые задачи · {lead.task_count}</summary>
-          {lead.tasks.map((t) => (
-            <TaskItem
-              key={t.id + "-" + t.version}
-              task={t}
-              root={root}
-              kinds={taskKinds}
-              leadHref={base + "/leads/" + lead.id}
-              editing={editing === t.id}
-              locked={!!editing && editing !== t.id}
-              onEditing={(v) => setEditing(v ? t.id : null)}
-              onSaved={() => {
-                setEditing(null);
-                onChanged();
-              }}
-            />
-          ))}
-          {(lead.task_count || 0) > 5 && (
-            <p>
-              Здесь показаны 5 ближайших задач. Все задачи доступны в разделе
-              «Задачи».
-            </p>
-          )}
-        </details>
-      )}
-      <details className="card sales-section optional-panel">
-        <summary>Добавить задачу</summary>
-        <p className="card-intro">
-          Ответственный — {lead.assignee_name}. Все задачи доступны в разделе
-          «Задачи».
-        </p>
-        <form
-          className="auth-form"
-          onSubmit={submit("tasks", (data) => ({
-            ...data,
-            due_at: fromLocalInput(data.due_at as string),
-          }))}
-        >
-          <TaskDetailFields
-            key={lead.contact_target}
-            kinds={taskKinds.filter(
-              (k) => k.value !== "call" || lead.contact_target !== "none",
+      <div id="lead-tasks">
+        {!!lead.tasks?.length && (
+          <details className="card sales-section optional-panel">
+            <summary>Открытые задачи · {lead.task_count}</summary>
+            {lead.tasks.map((t) => (
+              <TaskItem
+                key={t.id + "-" + t.version}
+                task={t}
+                root={root}
+                kinds={taskKinds}
+                leadHref={base + "/leads/" + lead.id}
+                editing={editing === t.id}
+                locked={!!editing && editing !== t.id}
+                onEditing={(v) => setEditing(v ? t.id : null)}
+                onSaved={() => {
+                  setEditing(null);
+                  onChanged();
+                }}
+              />
+            ))}
+            {(lead.task_count || 0) > 5 && (
+              <p>
+                Здесь показаны 5 ближайших задач. Все задачи доступны в разделе
+                «Задачи».
+              </p>
             )}
-          />
-          <label>
-            Срок
-            <input name="due_at" type="datetime-local" required />
-          </label>
-          <button className="button secondary" disabled={busy}>
-            Добавить задачу
-          </button>
-        </form>
-      </details>
-      <article className="card sales-section">
+          </details>
+        )}
+        <details className="card sales-section optional-panel">
+          <summary>Добавить задачу</summary>
+          <p className="card-intro">
+            Ответственный — {lead.assignee_name}. Все задачи доступны в разделе
+            «Задачи».
+          </p>
+          <form
+            className="auth-form"
+            onSubmit={submit("tasks", (data) => ({
+              ...data,
+              due_at: fromLocalInput(data.due_at as string),
+            }))}
+          >
+            <TaskDetailFields
+              key={lead.contact_target}
+              kinds={taskKinds.filter(
+                (k) => k.value !== "call" || lead.contact_target !== "none",
+              )}
+            />
+            <label>
+              Срок
+              <input name="due_at" type="datetime-local" required />
+            </label>
+            <button className="button secondary" disabled={busy}>
+              Добавить задачу
+            </button>
+          </form>
+        </details>
+      </div>
+      <article id="lead-history" className="card sales-section">
         <h3>История и комментарии</h3>
         <form className="auth-form" onSubmit={submit("comments", (d) => d)}>
           <label>

@@ -17,7 +17,7 @@ function Tiles({ totals }: { totals: Report["totals"] }) {
   const tiles: [string, string, string][] = [
     ["Обращения", number(totals.created), "Новые за период"],
     ["Поступили", number(totals.admitted), "Начали лечение"],
-    ["Отказы", number(totals.refused), "Закрыты с отказом"],
+    ["Отказы", number(totals.refused), "Был отказ за период"],
     [
       "Конверсия",
       percent(totals.conversion),
@@ -145,15 +145,15 @@ export function AnalyticsPage() {
       />
       <AnalyticsFilters filters={filters} assignees={data?.assignees || []} />
       <ErrorAlert message={error} onRetry={reload} />
-      {!data ? (
-        loading && <LoadingState />
+      {filters.pending || !data ? (
+        (filters.pending || loading) && <LoadingState />
       ) : (
         <div className={`analytics ${loading ? "is-refreshing" : ""}`}>
           <Tiles totals={data.totals} />
           <p className="small muted">
-            Поступления считаются по дате поступления. Конверсия показывает,
-            какая доля обращений выбранного периода дошла до поступления к
-            сегодняшнему дню.
+            Если после отказа клиент поступил, он учтён в обоих показателях.
+            Конверсия — доля новых обращений периода, которые привели к
+            поступлению.
           </p>
           <Speed report={data} />
           <article className="card chart-card">

@@ -205,6 +205,7 @@ def update_lead(actor, company_id, lead_id, data):
     member = get_membership(actor, company_id, lock="assignee_id" in data)
     lead = find_lead(member, lead_id, lock=True)
     require_version(lead, data, "Обращение изменилось. Откройте его заново.")
+    previous_target = lead.contact_target
     previous_stage_id = lead.stage_id
     previous_assignee_id = lead.assignee_id
     changes = apply_changes(
@@ -236,8 +237,15 @@ def update_lead(actor, company_id, lead_id, data):
             lead=lead,
             from_stage_id=previous_stage_id,
             to_stage_id=lead.stage_id,
+            refusal_reason=lead.refusal_reason,
             actor=actor,
         )
+    if lead.stage_id != previous_stage_id or lead.contact_target != previous_target:
+        from crm.work.services import cancel_obsolete_calls
+
+        count = cancel_obsolete_calls(lead)
+        if count:
+            changes.append(f"Отменено неактуальных звонков по сценариям: {count}")
     if changes:
         LeadActivity.objects.create(
             lead=lead, actor=actor, kind="changed", text="; ".join(changes)

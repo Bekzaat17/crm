@@ -68,10 +68,28 @@ def create_task(actor, company_id, lead_id, data):
     return task
 
 
-def create_system_task(lead, data, note):
+def cancel_obsolete_calls(lead):
+    """Вызывается под блокировкой обращения. Ручные задачи и сопровождение без условия."""
+    from django.db.models import F
+
+    calls = lead.follow_up_tasks.filter(
+        kind="call", created_by=None, completed_at=None, cancelled_at=None
+    ).exclude(call_stage_kind="")
+    if lead.contact_target != "none":
+        calls = calls.exclude(call_stage_kind=lead.stage.kind)
+    return calls.update(cancelled_at=timezone.now(), version=F("version") + 1)
+
+
+def create_system_task(lead, data, note, *, run_id, call_stage_kind):
     """Задача от сценария автоматизации: те же правила вида и названия, что
     у задачи менеджера; автора нет, запись в истории — от имени сценария."""
-    task = FollowUpTask(lead=lead, created_by=None, due_at=data["due_at"])
+    task = FollowUpTask(
+        lead=lead,
+        created_by=None,
+        due_at=data["due_at"],
+        scenario_run_id=run_id,
+        call_stage_kind=call_stage_kind,
+    )
     _apply_details(task, {"title": "", **data})
     if not task.completed_at and not task.cancelled_at:
         check_contact(task.lead, task.kind)

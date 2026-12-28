@@ -80,6 +80,49 @@ class EventScenarioTests(ScenarioFixtures):
         detail = self.client.get(f"/api/{self.url(f'leads/{lead.id}')}/").json()
         self.assertIn("Сценарий", [a["actor"] for a in detail["activities"]])
 
+    def test_closing_and_reopening_cancels_only_obsolete_automatic_calls(self):
+        lead = self.lead()
+        worker.process_all()
+        initial = FollowUpTask.objects.get(lead=lead)
+        self.assertEqual(initial.scenario_run.lead_id, lead.id)
+        manual = FollowUpTask.objects.create(
+            lead=lead,
+            kind="call",
+            created_by=self.owner,
+            title=initial.title,
+            due_at=initial.due_at,
+        )
+        self.move(lead, "Связались")
+        initial.refresh_from_db()
+        self.assertIsNone(initial.cancelled_at)
+        self.move(lead, "Отказ", refusal_reason="Дорого")
+        worker.process_all()
+        initial.refresh_from_db()
+        self.assertIsNotNone(initial.cancelled_at)
+        self.assertEqual(initial.version, 2)
+        repeat = FollowUpTask.objects.get(lead=lead, call_stage_kind="refused")
+        self.move(lead, "Связались")
+        self.move(lead, "Поступил")
+        worker.process_all()
+        repeat.refresh_from_db()
+        self.assertIsNotNone(repeat.cancelled_at)
+        self.assertEqual(lead.follow_up_tasks.get(cancelled_at=None), manual)
+
+    def test_delayed_events_do_not_revive_calls(self):
+        lead = self.lead()
+        self.move(lead, "Отказ", refusal_reason="Первый")
+        self.move(lead, "Связались")
+        self.move(lead, "Отказ", refusal_reason="Второй")
+        worker.process_all()
+        self.assertEqual(lead.follow_up_tasks.get().call_stage_kind, "refused")
+
+    def test_completed_calls_remain_completed(self):
+        lead = self.lead()
+        worker.process_all()
+        lead.follow_up_tasks.update(completed_at=timezone.now())
+        self.move(lead, "Поступил")
+        self.assertIsNone(lead.follow_up_tasks.get().cancelled_at)
+
     def test_disabled_scenario_does_nothing(self):
         Scenario.objects.filter(recipe="new_lead_call").update(enabled=False)
         self.lead()

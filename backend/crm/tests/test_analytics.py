@@ -33,6 +33,42 @@ class AnalyticsTests(SalesFixtures):
         ]
         self.assertEqual(names, [(None, "Новое"), ("Новое", "Связались")])
 
+    def test_refusal_reason_belongs_to_the_transition(self):
+        lead = self.lead()
+        self.move(lead, "Отказ", refusal_reason="Первый отказ")
+        self.move(lead, "Связались")
+        self.move(lead, "Отказ", refusal_reason="Второй отказ")
+        self.move(lead, "Поступил")
+        self.assertEqual(
+            self.report().json()["refusal_reasons"],
+            [{"reason": "Первый отказ", "count": 1}],
+        )
+        self.assertEqual(
+            list(
+                lead.stage_changes.filter(to_stage__kind="refused")
+                .order_by("id")
+                .values_list("refusal_reason", flat=True)
+            ),
+            ["Первый отказ", "Второй отказ"],
+        )
+
+    def test_restore_previous_reason_from_history(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+
+        from django.apps import apps
+
+        lead = self.lead()
+        self.move(lead, "Отказ", refusal_reason="Тест архива")
+        self.move(lead, "Связались")
+        lead.stage_changes.update(refusal_reason="")
+        migration = import_module("crm.migrations.0042_restore_refusal_reasons")
+        migration.restore_reasons(apps, SimpleNamespace(connection=connection))
+        self.assertEqual(
+            self.report().json()["refusal_reasons"],
+            [{"reason": "Тест архива", "count": 1}],
+        )
+
     def test_archive_records_move(self):
         lead = self.lead()
         self.post(

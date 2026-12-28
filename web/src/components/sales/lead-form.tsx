@@ -45,6 +45,7 @@ export function LeadForm({
   const refused = stages.find((s) => s.id === stageId)?.kind === "refused";
   return (
     <form
+      id="lead-fields"
       className="auth-form card sales-section"
       onSubmit={(e) => {
         e.preventDefault();

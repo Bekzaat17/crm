@@ -26,10 +26,15 @@ class CreateTask:
     kind: str
     title: str
     due_at: datetime
+    call_stage_kind: str = ""
 
     def apply(self, lead, note, run_id):
         task = create_system_task(
-            lead, {"kind": self.kind, "title": self.title, "due_at": self.due_at}, note
+            lead,
+            {"kind": self.kind, "title": self.title, "due_at": self.due_at},
+            note,
+            run_id=run_id,
+            call_stage_kind=self.call_stage_kind,
         )
         return f"Поставлена задача «{task.title}»"
 

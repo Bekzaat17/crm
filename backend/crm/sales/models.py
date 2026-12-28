@@ -276,6 +276,7 @@ class LeadStageChange(models.Model):
         PipelineStage, on_delete=models.PROTECT, related_name="+"
     )
     actor = models.ForeignKey(User, null=True, on_delete=models.PROTECT)
+    refusal_reason = models.CharField(max_length=500, blank=True)
     at = models.DateTimeField(default=timezone.now)
 
     class Meta:

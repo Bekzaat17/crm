@@ -1861,9 +1861,6 @@ h3:has(> .subtle-pill) {
     display: none;
   }
 }
-#aftercare {
-  scroll-margin-top: 90px;
-}
 .chart-card .analytics-table :is(th, td) {
   padding-inline: 8px;
 }
@@ -1964,5 +1961,36 @@ h3:has(> .subtle-pill) {
   }
   .kpi-grid {
     gap: 10px;
+  }
+}
+
+.lead-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.lead-shortcuts a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary-hover);
+  overflow-wrap: anywhere;
+}
+.lead-shortcuts a:hover {
+  text-decoration: underline;
+}
+:is(#lead-tasks, #lead-history, #lead-fields, #aftercare) {
+  scroll-margin-top: 96px;
+}
+@media (max-width: 820px) {
+  :is(#lead-tasks, #lead-history, #lead-fields, #aftercare) {
+    scroll-margin-top: 185px;
+  }
+  .lead-shortcuts a:first-child {
+    width: 100%;
   }
 }

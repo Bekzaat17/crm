@@ -32,11 +32,9 @@ function usePhoneLookup(root: string, phone: string) {
   const [result, setResult] = useState<Lookup>({ matches: [], hidden: 0 });
   useEffect(() => {
     let active = true;
+    setResult({ matches: [], hidden: 0 });
     const timer = setTimeout(() => {
-      if (phone.replace(/\D/g, "").length < 6) {
-        setResult({ matches: [], hidden: 0 });
-        return;
-      }
+      if (phone.replace(/\D/g, "").length < 6) return;
       api<Lookup>(`${root}/inquiries/lookup?phone=${encodeURIComponent(phone)}`)
         .then((data) => active && setResult(data))
         .catch(() => active && setResult({ matches: [], hidden: 0 }));
@@ -104,7 +102,7 @@ export function QuickInquiryDialog({
 }) {
   const { root, base } = useCompany();
   const router = useRouter();
-  const { busy, error, run } = useMutation();
+  const { busy, error, run, setError } = useMutation();
   const [phone, setPhone] = useState("");
   const [relationship, setRelationship] = useState("Мать");
   const [clientId, setClientId] = useState("");
@@ -150,6 +148,7 @@ export function QuickInquiryDialog({
             maxLength={40}
             value={phone}
             onChange={(e) => {
+              setError("");
               setPhone(e.target.value);
               setClientId("");
             }}

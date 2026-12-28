@@ -78,10 +78,17 @@ class NewLeadCall(Recipe):
     events = frozenset({EventType.LEAD_CREATED})
 
     def on_event(self, scenario, event, lead):
-        if lead.contact_target == "none" or event.data.get("stage_kind") != Kind.OPEN:
+        if (
+            lead.contact_target == "none"
+            or event.data.get("stage_kind") != Kind.OPEN
+            or lead.stage.kind != Kind.OPEN
+            or lead.stage_changes.filter(at__gt=event.occurred_at)
+            .exclude(to_stage__kind=Kind.OPEN)
+            .exists()
+        ):
             return None
         due_at = event.occurred_at + timedelta(minutes=scenario.params["delay"])
-        task = CreateTask("call", scenario.params["title"], due_at)
+        task = CreateTask("call", scenario.params["title"], due_at, Kind.OPEN)
         return Plan(lead, "created", (task,))
 
 
@@ -115,7 +122,18 @@ class StageTask(Recipe):
         if params["kind"] == "call" and lead.contact_target == "none":
             return None
         due_at = event.occurred_at + timedelta(minutes=params["delay"])
-        task = CreateTask(params["kind"], params["title"], due_at)
+        scope = ""
+        if params["kind"] == "call" and event.data.get("stage_kind") == Kind.REFUSED:
+            # К моменту обработки отказ мог быть снят, даже если позже отказали снова.
+            if (
+                lead.stage.kind != Kind.REFUSED
+                or lead.stage_changes.filter(at__gt=event.occurred_at)
+                .exclude(to_stage__kind=Kind.REFUSED)
+                .exists()
+            ):
+                return None
+            scope = Kind.REFUSED
+        task = CreateTask(params["kind"], params["title"], due_at, scope)
         return Plan(lead, f"event:{event.id}", (task,))
 
 

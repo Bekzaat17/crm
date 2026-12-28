@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { HeartHandshake } from "lucide-react";
 import { api } from "@/lib/api";
-import { formatDate, todayInput } from "@/lib/format";
+import { formatDate, formatDateTime, todayInput } from "@/lib/format";
 import type {
   AftercareCase,
   AftercareCheckin,
@@ -76,7 +76,9 @@ function Checkin({
 }) {
   const { busy, error, run } = useMutation(onDone);
   const [note, setNote] = useState("");
-  const overdue = checkin.due_on < todayInput();
+  const today = todayInput();
+  const overdue = checkin.due_on < today;
+  const early = checkin.due_on > today;
   if (checkin.completed_at)
     return (
       <li className="checkin done">
@@ -84,6 +86,9 @@ function Checkin({
           {checkin.label} · {formatDate(checkin.due_on)}
         </span>
         <strong>{checkin.outcome_label}</strong>
+        <span className="small muted">
+          Отмечено {formatDateTime(checkin.completed_at)}
+        </span>
         {checkin.note && <span className="small muted">{checkin.note}</span>}
       </li>
     );
@@ -101,6 +106,7 @@ function Checkin({
       <span>
         {checkin.label} · {formatDate(checkin.due_on)}
         {overdue && " · просрочен"}
+        {early && " · ещё не наступил"}
       </span>
       <ErrorAlert message={error} />
       <input
@@ -112,7 +118,14 @@ function Checkin({
       />
       <OutcomeButtons
         label="Итог контакта"
-        options={OUTCOMES}
+        options={
+          early
+            ? OUTCOMES.map((option) => ({
+                ...option,
+                confirm: `Звонок запланирован на ${formatDate(checkin.due_on)}\n\n${option.confirm ?? "Записать результат «" + option.label + "» сегодня и закрыть звонок досрочно?"}`,
+              }))
+            : OUTCOMES
+        }
         disabled={busy}
         onPick={(outcome) =>
           void run(() =>

@@ -65,12 +65,20 @@ export function LeadDetail() {
           </Link>
         }
       />
-      <Link
-        className="text-button"
-        href={`${base}/clients/${record.client_id}`}
-      >
-        Карточка клиента: {record.client_name} <ArrowRight size={14} />
-      </Link>
+      <nav className="lead-shortcuts" aria-label="В карточке обращения">
+        <Link
+          className="text-button"
+          href={`${base}/clients/${record.client_id}`}
+        >
+          Карточка клиента: {record.client_name} <ArrowRight size={14} />
+        </Link>
+        <a href="#lead-fields">Этап и данные</a>
+        <a href="#lead-tasks">Задачи · {record.task_count ?? 0}</a>
+        <a href="#lead-history">История</a>
+        {record.stage_kind === "admitted" && (
+          <a href="#aftercare">Сопровождение</a>
+        )}
+      </nav>
       <details
         id="admission"
         key={record.id + "-" + record.version}

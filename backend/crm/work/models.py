@@ -29,6 +29,11 @@ class FollowUpTask(models.Model):
     due_at = models.DateTimeField("Срок", db_index=True)
     # Пусто — задачу поставил сценарий автоматизации.
     created_by = models.ForeignKey(User, null=True, on_delete=models.PROTECT)
+    # Условие сохраняем при запуске: сценарий могут изменить или удалить.
+    scenario_run = models.ForeignKey(
+        "crm.ScenarioRun", null=True, on_delete=models.SET_NULL, related_name="tasks"
+    )
+    call_stage_kind = models.CharField(max_length=16, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     version = models.PositiveIntegerField(default=1)

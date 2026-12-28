@@ -103,8 +103,10 @@ export function AssistantSettings() {
         {data.configured
           ? "Провайдер · " + data.provider + "."
           : "Провайдер не подключён. Можно заранее задать лимиты."}
-        {data.external &&
-          " Для внешнего ИИ может потребоваться оплаченный пакет."}
+        {!data.allowed.includes("analysis") && !data.allowed.includes("draft")
+          ? " Чтобы включить ассистента и черновики, попросите администратора платформы подключить тариф. Баланс сам по себе не даёт доступ к этим функциям."
+          : data.external &&
+            " Для внешнего ИИ может потребоваться оплаченный пакет."}
       </p>
       <form
         className="auth-form"

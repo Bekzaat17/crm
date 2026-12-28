@@ -1,4 +1,5 @@
 "use client";
+import { useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toDay } from "@/lib/format";
 import { Segmented } from "@/components/ui/segmented";
@@ -12,6 +13,7 @@ export const PERIODS = [
 
 /** Период и сотрудник хранятся в адресе: ссылку на отчёт можно переслать. */
 export function useAnalyticsFilters() {
+  const [pending, startTransition] = useTransition();
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -23,7 +25,9 @@ export function useAnalyticsFilters() {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
-    router.replace(`${pathname}?${next}`, { scroll: false });
+    startTransition(() =>
+      router.replace(`${pathname}?${next}`, { scroll: false }),
+    );
   };
 
   const today = new Date();
@@ -35,7 +39,7 @@ export function useAnalyticsFilters() {
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
   if (assignee) query.set("assignee", assignee);
-  return { period: period.value, assignee, set, query };
+  return { pending, period: period.value, assignee, set, query };
 }
 
 export function AnalyticsFilters({

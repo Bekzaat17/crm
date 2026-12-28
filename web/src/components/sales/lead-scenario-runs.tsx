@@ -18,10 +18,11 @@ export function LeadScenarioRuns({
   );
   if (!runs.data?.items.length) return null;
   return (
-    <article className="card sales-section">
-      <h3 className="icon-heading">
-        <Workflow size={16} aria-hidden /> Сценарии
-      </h3>
+    <details className="card sales-section optional-panel">
+      <summary>
+        <Workflow size={16} aria-hidden /> Действия сценариев ·{" "}
+        {runs.data.items.length}
+      </summary>
       <div className="sales-history">
         {runs.data.items.map((run) => (
           <article key={run.id}>
@@ -31,6 +32,6 @@ export function LeadScenarioRuns({
           </article>
         ))}
       </div>
-    </article>
+    </details>
   );
 }

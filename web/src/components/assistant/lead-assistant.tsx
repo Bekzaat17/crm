@@ -273,18 +273,23 @@ export function LeadAssistant({
   );
   if (!info.data?.configured) return null;
   const settings = info.data;
+  const unavailable =
+    !settings.can_analyze &&
+    !settings.can_analyze_calls &&
+    !settings.features.quality;
+  if (unavailable && !latest && !runs.error && !can("manage_ai")) return null;
   return (
     <article className="card sales-section assistant-card">
       <h3>
         <Sparkles size={16} aria-hidden /> ИИ-помощник
       </h3>
-      {!settings.can_analyze &&
-      !settings.can_analyze_calls &&
-      !settings.features.quality ? (
+      {unavailable ? (
         <p className="small muted">
-          {settings.enabled
-            ? "Провайдер внешний — нужно согласие компании на отправку обезличенной истории."
-            : "Помощник выключен."}{" "}
+          {!settings.allowed.includes("analysis")
+            ? "Разбор обращений недоступен по тарифу."
+            : settings.enabled && settings.external && !settings.allow_external
+              ? "Для внешней модели нужно согласие компании."
+              : "Помощник выключен."}{" "}
           {can("manage_ai") && (
             <Link href={`${base}/settings/assistant`}>Открыть настройки</Link>
           )}

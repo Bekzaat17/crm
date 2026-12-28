@@ -49,13 +49,15 @@ def _enabled(organization_id, codes):
 
 
 @subscriber("automation.scenarios", *EVENT_TYPES)
+@transaction.atomic
 def on_event(event):
     codes = [code for code, r in RECIPES.items() if event.type in r.events]
     scenarios = list(_enabled(event.organization_id, codes))
     if not scenarios:
         return
     lead = (
-        Lead.objects.filter(pk=event.subject_id, organization_id=event.organization_id)
+        Lead.objects.select_for_update(of=("self",))
+        .filter(pk=event.subject_id, organization_id=event.organization_id)
         .select_related("assignee__user", "stage")
         .first()
     )
