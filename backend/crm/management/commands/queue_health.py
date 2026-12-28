@@ -4,7 +4,8 @@ from django.core.management.base import BaseCommand
 from django.db.models import Min
 from django.utils import timezone
 
-from crm.assistant.models import AIControl, AssistantRun, UsageAttempt
+from crm.assistant import billing
+from crm.assistant.models import AssistantRun, UsageAttempt
 from crm.channels.models import ChannelAccount, ChannelDelivery
 from crm.core.outbox import eligible
 from crm.events.models import EventDelivery
@@ -55,7 +56,7 @@ class Command(BaseCommand):
             ),
         )
         result["ai"] = dict(
-            stopped=AIControl.objects.filter(stopped=True).exists(),
+            stopped=billing.globally_stopped(),
             unresolved=UsageAttempt.objects.filter(
                 state__in=["unknown", "excess"]
             ).count(),

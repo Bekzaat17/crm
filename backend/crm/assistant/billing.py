@@ -62,6 +62,18 @@ def policy():
         denied()
 
 
+def disputed_attempts():
+    return UsageAttempt.objects.filter(state__in=["unknown", "excess"], ceiling__gt=0)
+
+
+def globally_stopped():
+    return (
+        policy().get("stop", False) is not False
+        or AIControl.objects.filter(stopped=True).exists()
+        or disputed_attempts().filter(Q(state="excess") | Q(bounded=False)).exists()
+    )
+
+
 def grants(org, kit):
     config = policy()
     defaults = (
@@ -119,6 +131,10 @@ def price(kit, kind, seconds=0):
         ):
             denied()
         profile = cfg["profiles"][kit.profile] if kit.managed else {}
+        if "models" in profile:
+            models = profile["models"]
+            if not isinstance(models, list) or model not in models:
+                denied()
         account = profile.get("account", "legacy")
         if not isinstance(account, str) or not re.fullmatch(
             "[a-z0-9][a-z0-9_-]{0,47}", account
@@ -199,6 +215,13 @@ def price(kit, kind, seconds=0):
         if kind == "call":
             p["speech"] = kit.config.transcribe_model
             p["minute"] = positive(cfg["minutes"][p["speech"]])
+            if (
+                p["speech"] == "whisper-1"
+                and router.direct_openai(kit)
+                and not kit.config.transcribe_url
+                and p["minute"] < catalog.WHISPER_MINUTE
+            ):
+                denied()
             if not 0 < seconds <= 1800:
                 denied()
         p["text"] = cost(p, p["limit"], 0, OUTPUT)

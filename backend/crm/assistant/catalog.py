@@ -18,6 +18,8 @@ class Model:
         return dict(input=self.input, cached=self.cached, output=self.output)
 
 
+WHISPER_MINUTE = 6_000  # Микродоллары за минуту whisper-1.
+
 OPENAI = {
     "gpt-5-nano": Model("gpt-5-nano-2025-08-07", 50_000, 5_000, 400_000),
     "gpt-5-mini": Model("gpt-5-mini-2025-08-07", 250_000, 25_000, 2_000_000),

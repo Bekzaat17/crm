@@ -8,7 +8,6 @@ from django.utils import timezone
 from crm.assistant import billing, router
 from crm.assistant.catalog import OPENAI
 from crm.assistant.models import (
-    AIControl,
     AssistantRun,
     AssistantSettings,
     KnowledgeVector,
@@ -95,9 +94,7 @@ def diagnostics(org):
     day = timezone.localdate()
     runs = AssistantRun.objects.filter(organization_id=org)
     today = UsageAttempt.objects.filter(day=day, run__organization_id=org)
-    disputed = UsageAttempt.objects.filter(
-        state__in=["unknown", "excess"], ceiling__gt=0
-    )
+    disputed = billing.disputed_attempts()
     by_profile = today.values("profile").annotate(
         calls=Count("pk"),
         inputs=Sum("input_tokens", default=0),
@@ -108,9 +105,7 @@ def diagnostics(org):
         active=Count("pk", filter=Q(state="pending")),
     )
     return dict(
-        stopped=billing.policy().get("stop", False) is not False
-        or AIControl.objects.filter(stopped=True).exists()
-        or disputed.filter(Q(state="excess") | Q(bounded=False)).exists(),
+        stopped=billing.globally_stopped(),
         disputed=disputed.count(),
         blocked=list(disputed.values_list("account", flat=True).distinct()),
         waiting=runs.filter(status__in=["pending", "retry"]).count(),

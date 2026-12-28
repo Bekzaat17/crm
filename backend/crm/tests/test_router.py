@@ -1,8 +1,10 @@
 import json
 import os
+from io import StringIO
 from unittest.mock import patch
 from uuid import uuid4
 
+from django.core.management import call_command
 from django.test import override_settings
 
 from crm.assistant import billing, credits, router, services, worker
@@ -407,6 +409,38 @@ class Routes(AssistantFixtures):
                     self.assertRaises(ApiError),
                 ):
                     billing.price(kit, "analysis")
+
+    def test_profile_models_restrict_default_and_version_before_reservation(self):
+        profile = self.policy["profiles"]["cloud"]
+        profile["models"] = ["gpt-5.4-mini-2026-03-17"]
+        with self.settings(AI_POLICY=json.dumps(self.policy)):
+            for name in ("cloud", "cloud@gpt-5-mini"):
+                with self.assertRaises(ApiError):
+                    billing.price(router.profile(name), "analysis")
+            price = billing.price(router.profile("cloud@gpt-5.4-mini"), "analysis")
+            self.assertEqual(price["model"], profile["models"][0])
+
+    def test_whisper_price_floor_includes_version_routes(self):
+        self.profiles["cloud"]["transcribe_model"] = "whisper-1"
+        self.policy["minutes"] = {"whisper-1": 5999}
+        with self.settings(AI_PROFILES=json.dumps(self.profiles)):
+            for name in ("cloud", "cloud@gpt-5-mini"):
+                kit = router.profile(name)
+                with (
+                    self.settings(AI_POLICY=json.dumps(self.policy)),
+                    self.assertRaises(ApiError),
+                ):
+                    billing.price(kit, "call", 60)
+            self.policy["minutes"]["whisper-1"] = 6000
+            with self.settings(AI_POLICY=json.dumps(self.policy)):
+                self.assertEqual(billing.price(kit, "call", 60)["audio"], 3000000)
+
+    def test_queue_health_reports_policy_stop(self):
+        for stop in (False, True):
+            out = StringIO()
+            with self.settings(AI_POLICY=json.dumps({"stop": stop})):
+                call_command("queue_health", stdout=out)
+            self.assertEqual(json.loads(out.getvalue())["ai"]["stopped"], stop)
 
     def test_under_reserved_job_never_reaches_provider(self):
         self.start()

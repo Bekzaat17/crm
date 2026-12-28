@@ -37,7 +37,7 @@ docker compose -f compose.waha.yml up -d
 Создайте закрытый файл manifest.json вида `{"sales-01":{"organization":"UUID","port":3310}}`. Для каждого узла нужны уникальные имя, порт и отдельный проект. Генератор создаёт секреты один раз в новом каталоге. Не передавайте общий crm.env на машины центров. При добавлении узлов сохраните предыдущие ключи и объедините словари на стороне CRM.
 
 ```sh
-python scripts/provision_waha.py manifest.json .local/slots --image devlikeapro/waha:2026.11.1
+python scripts/provision_waha.py manifest.json .local/slots --image devlikeapro/waha:latest-2026.11.1
 docker compose -p crm-wa-sales-01 --env-file .local/slots/sales-01.env -f compose.waha.yml config --quiet
 ```
 
