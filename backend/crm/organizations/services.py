@@ -11,6 +11,7 @@ from crm.core.errors import ApiError
 from crm.core.mail import Mailer, default_mailer
 from crm.core.tokens import digest, new_token
 from crm.core.validation import clean_email, clean_text, identifier
+from crm.notifications.models import OutboundMessage
 
 from . import audit
 from .branches import find_branch
@@ -44,24 +45,44 @@ def has_owner(organization_id):
     ).exists()
 
 
-def invite_owner(actor, organization, email, mailer: Mailer | None = None):
-    """Приглашение владельца новой компании. Вызывается сервисом платформы."""
-    if has_owner(organization.id):
-        raise ApiError("У компании уже есть владелец.", 409)
-    now = timezone.now()
-    # Действует только последнее приглашение владельца, на любой адрес.
-    Invitation.objects.filter(
-        organization=organization,
+def close_owner_invitations(actor, organization_id, email=None):
+    """Вызывается под блокировкой компании. Ссылки и очередь закрываются вместе."""
+    match = models.Q(role=Membership.Role.OWNER)
+    if email:
+        match |= models.Q(email=email)
+    pending = Invitation.objects.select_for_update().filter(
+        match,
+        organization_id=organization_id,
         accepted_at__isnull=True,
         revoked_at__isnull=True,
-    ).filter(models.Q(role=Membership.Role.OWNER) | models.Q(email=email)).update(
-        revoked_at=now
     )
+    for invitation in pending:
+        invitation.revoked_at = timezone.now()
+        invitation.save(update_fields=["revoked_at"])
+        OutboundMessage.objects.filter(
+            dedup_key=f"invitation:{invitation.pk}", status__in=["pending", "retry"]
+        ).update(status="cancelled", subject="", body="", url="")
+        audit.record(organization_id, actor, "invitation.revoked", invitation.pk)
+
+
+@transaction.atomic
+def invite_owner(
+    actor, organization, email, mailer: Mailer | None = None, *, replaces=None
+):
+    """Передачу можно начать только для текущего владельца через платформу."""
+    if replaces is not None:
+        if not actor.is_superuser or replaces.organization_id != organization.pk:
+            raise ApiError("Нет доступа к передаче компании.", 403)
+    elif has_owner(organization.id):
+        raise ApiError("У компании уже есть владелец.", 409)
+    now = timezone.now()
+    close_owner_invitations(actor, organization.pk, email)
     token = new_token()
     invitation = Invitation.objects.create(
         organization=organization,
         email=email,
         role=Membership.Role.OWNER,
+        replaces_owner_id=replaces.pk if replaces else None,
         invited_by=actor,
         token_hash=digest(token),
         expires_at=now + timedelta(days=7),
@@ -148,13 +169,30 @@ def _invited_user(invitation, current_user, data):
 
 @transaction.atomic
 def accept_invitation(token, current_user, data):
+    # Сначала блокируем компанию, затем ссылку, как при замене приглашения.
+    org_id = available_invitation(token).organization_id
+    if not Organization.objects.select_for_update().filter(pk=org_id).exists():
+        raise ApiError("Компания не найдена.", 404)
     invitation = available_invitation(token, lock=True)
+    previous = None
     if invitation.role == Membership.Role.OWNER:
-        # Компания блокируется: два приглашения владельца не примутся одновременно.
-        Organization.objects.select_for_update().get(pk=invitation.organization_id)
-        if has_owner(invitation.organization_id):
-            raise ApiError("У компании уже есть владелец.", 409)
+        previous = (
+            Membership.objects.select_for_update()
+            .filter(organization_id=org_id, role=Membership.Role.OWNER, is_active=True)
+            .first()
+        )
+        if invitation.replaces_owner_id != (previous.pk if previous else None):
+            raise ApiError("Владелец изменился. Запросите новое приглашение.", 409)
+        if previous and not (
+            invitation.invited_by.is_active and invitation.invited_by.is_superuser
+        ):
+            raise ApiError("Передача владения больше недоступна.", 409)
     user = _invited_user(invitation, current_user, data)
+    if previous:
+        if previous.user_id == user.pk:
+            raise ApiError("Вы уже владелец компании.", 409)
+        previous.role = Membership.Role.ADMIN
+        previous.save(update_fields=["role"])
     membership, created = Membership.objects.get_or_create(
         organization=invitation.organization,
         user=user,
@@ -164,8 +202,10 @@ def accept_invitation(token, current_user, data):
     if not created and (not membership.is_active or owner_invite):
         membership.role, membership.is_active = invitation.role, True
         membership.save(update_fields=["role", "is_active"])
-    # Активному сотруднику обычное приглашение не меняет роль; приглашение
-    # владельца назначает владельца компании, у которой его ещё нет.
+    if previous:
+        audit.record(
+            org_id, invitation.invited_by, "ownership.transferred", membership.pk
+        )
     invitation.accepted_at = timezone.now()
     invitation.save(update_fields=["accepted_at"])
     audit.record(invitation.organization_id, user, "invitation.accepted", invitation.id)
@@ -278,6 +318,7 @@ def transfer_ownership(actor, organization_id, data):
         raise ApiError("Вы уже владелец компании.", 409)
     if not target.is_active:
         raise ApiError("Доступ сотрудника отключён.", 409)
+    close_owner_invitations(actor, organization_id)
     owner.role = Membership.Role.ADMIN
     owner.save(update_fields=["role"])
     target.role = Membership.Role.OWNER

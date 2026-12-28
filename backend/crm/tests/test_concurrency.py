@@ -28,6 +28,12 @@ from crm.sales.setup import prepare_company
 )
 class ConcurrencyTests(TransactionTestCase):
     def test_parallel_acceptance_creates_exactly_one_membership(self):
+        self._accept_twice(False)
+
+    def test_parallel_owner_replacement(self):
+        self._accept_twice(True)
+
+    def _accept_twice(self, replacing):
         user = User.objects.create_user(
             email="worker@example.test", name="Сотрудник", password="Forest-River-2748!"
         )
@@ -35,11 +41,18 @@ class ConcurrencyTests(TransactionTestCase):
             email="owner@example.test", name="Владелец", password="Forest-River-2748!"
         )
         organization = Organization.objects.create(name="Центр")
+        if replacing:
+            owner.is_superuser = True
+            owner.save(update_fields=["is_superuser"])
+            original = Membership.objects.create(
+                user=owner, organization=organization, role="owner"
+            )
         token = "synthetic-concurrent-invitation-token"
         Invitation.objects.create(
             organization=organization,
             email=user.email,
-            role="manager",
+            role="owner" if replacing else "manager",
+            replaces_owner_id=original.pk if replacing else None,
             invited_by=owner,
             token_hash=digest(token),
             expires_at=timezone.now() + timedelta(days=1),
@@ -62,7 +75,9 @@ class ConcurrencyTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda _: accept(), range(2)))
         self.assertCountEqual(results, ["accepted", "closed"])
-        self.assertEqual(Membership.objects.count(), 1)
+        self.assertEqual(Membership.objects.count(), 2 if replacing else 1)
+        if replacing:
+            self.assertEqual(Membership.objects.get(role="owner").user_id, user.pk)
         self.assertEqual(
             AuditEvent.objects.filter(action="invitation.accepted").count(), 1
         )

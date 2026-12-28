@@ -416,3 +416,49 @@ class Routes(AssistantFixtures):
         worker.process_one(FakeKit(self.model))
         self.assertFalse(self.model.prompts)
         self.assertFalse(job.usage.exists())
+
+    def test_versions_share_connection_budget_and_pin_actual_model(self):
+        self.enable(True)
+        self.policy["profiles"]["cloud"]["parallel"] = 1
+        with self.settings(AI_POLICY=json.dumps(self.policy)):
+            result = self.save(
+                default="cloud@gpt-5-mini",
+                overrides={
+                    "draft": "cloud@gpt-5-nano",
+                    "quality": "cloud@gpt-5.4-mini",
+                },
+            )
+            self.assertEqual(result.status_code, 200, result.content)
+            options = {p["id"]: p for p in result.json()["profiles"]}
+            self.assertEqual(options["cloud@gpt-5-mini"]["prices"]["analysis"], 5)
+            self.assertEqual(options["cloud@gpt-5-nano"]["prices"]["draft"], 1)
+            self.assertEqual(len([p for p in options if p.startswith("cloud@")]), 6)
+            self.assertNotIn(b"test-secret", result.content)
+            self.assertEqual(
+                services.availability(self.org.pk, "draft").kit.config.model,
+                "gpt-5-nano-2025-08-07",
+            )
+            self.assertEqual(
+                services.availability(self.org.pk, "quality").kit.config.model,
+                "gpt-5.4-mini-2026-03-17",
+            )
+            credits.fund(self.org.pk, 1000, "versions", 250000)
+            job = self.reserve()
+            self.assertEqual(job.pricing["route"], "cloud@gpt-5-mini")
+            self.model.model = "gpt-5-mini-2025-08-07"
+            worker.process_one(FakeKit(self.model))
+            self.assertEqual(job.usage.get().profile, "cloud")
+            self.assertEqual(job.usage.get().cost, 437500)
+            self.assertEqual(self.save(default="gpu@gpt-5-mini").status_code, 400)
+            self.assertEqual(self.save(default="cloud@fake").status_code, 400)
+
+    def test_offline_versions_are_configurable_without_spending(self):
+        with self.settings(AI_PROFILES="{}", CRM_AI={}, AI_POLICY="{}"):
+            result = self.save(
+                default="system@gpt-5-mini", overrides={"draft": "system@gpt-5-nano"}
+            )
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertIsNone(services.availability(self.org.pk).kit)
+            with self.assertRaises(ApiError):
+                self.reserve()
+            self.assertFalse(UsageAttempt.objects.exists())

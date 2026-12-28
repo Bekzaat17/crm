@@ -30,7 +30,7 @@ type Company = {
   created_at: string;
   members: number;
   owner:
-    | { state: "active"; email: string; name: string }
+    | { state: "active"; email: string; name: string; pending_email?: string }
     | { state: "invited" | "expired"; email: string; expires_at: string }
     | { state: "missing" };
 };
@@ -47,6 +47,11 @@ function OwnerCell({
     return (
       <span>
         {owner.name} · {owner.email}
+        {owner.pending_email && (
+          <small className="pending-owner">
+            Ожидает подтверждения · {owner.pending_email}
+          </small>
+        )}
       </span>
     );
   return (
@@ -125,6 +130,14 @@ function CompanySettings({
 }) {
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState(company.name);
+  const owner = company.owner;
+  const pending = owner.state === "active" ? owner.pending_email : undefined;
+  const current = owner.state === "missing" ? "" : owner.email;
+  const original = pending ?? current;
+  const [email, setEmail] = useState(original);
+  const emailChanged = email.trim().toLowerCase() !== original.toLowerCase();
+  const cancelling =
+    !!pending && email.trim().toLowerCase() === current.toLowerCase();
   const [confirmation, setConfirmation] = useState("");
   const { busy, run, error, setError } = useMutation();
   return (
@@ -141,7 +154,13 @@ function CompanySettings({
               `platform/companies/${company.id}/${deleting ? "delete" : "rename"}`,
               deleting
                 ? { confirmation }
-                : { previous_name: company.name, name },
+                : {
+                    previous_name: company.name,
+                    name,
+                    ...(emailChanged
+                      ? { owner_email: email, previous_owner: owner }
+                      : {}),
+                  },
             );
             onDone(result.message);
           });
@@ -177,23 +196,46 @@ function CompanySettings({
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
-            <div>
-              Владелец ·{" "}
-              {company.owner.state === "missing"
-                ? "Не назначен"
-                : company.owner.email}
-              {company.owner.state === "active" ? (
+            <label>
+              Почта владельца
+              <input
+                type="email"
+                autoComplete="off"
+                name="owner_email"
+                maxLength={254}
+                required={!!original}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Введите почту владельца"
+              />
+            </label>
+            {owner.state === "active" ? (
+              <div>
+                <strong>Сейчас владелец · {current}</strong>
+                {pending && !cancelling && (
+                  <p>
+                    Ожидает подтверждения · {pending}{" "}
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => setEmail(current)}
+                    >
+                      Отменить передачу
+                    </button>
+                  </p>
+                )}
                 <p className="muted">
-                  Передать владение может действующий владелец в разделе
-                  команды.
+                  {cancelling
+                    ? "После сохранения ссылка станет недействительной. Владелец останется прежним."
+                    : "На новый адрес придёт приглашение на 7 дней. После подтверждения новый аккаунт станет владельцем, а прежний сохранит доступ как администратор. Почта для входа в другие компании не изменится."}
                 </p>
-              ) : (
-                <p className="muted">
-                  Чтобы указать другую почту, отправьте новое приглашение из
-                  списка компаний.
-                </p>
-              )}
-            </div>
+              </div>
+            ) : (
+              <p className="muted">
+                При изменении адреса отправим новое приглашение. Прежняя ссылка
+                перестанет действовать.
+              </p>
+            )}
           </>
         )}
         <ErrorAlert message={error} />
@@ -217,10 +259,17 @@ function CompanySettings({
               busy ||
               (deleting
                 ? confirmation !== company.name
-                : !name.trim() || name.trim() === company.name)
+                : !name.trim() ||
+                  (!emailChanged && name.trim() === company.name))
             }
           >
-            {busy ? "Подождите…" : deleting ? "Удалить навсегда" : "Сохранить"}
+            {busy
+              ? "Подождите…"
+              : deleting
+                ? "Удалить навсегда"
+                : emailChanged && !cancelling
+                  ? "Сохранить и пригласить"
+                  : "Сохранить"}
           </button>
         </div>
         {!deleting && (

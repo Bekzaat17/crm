@@ -25,8 +25,8 @@ def reinvite_owner(request, organization_id):
 
 @endpoint(["POST"], authenticated=True)
 def rename(request, organization_id):
-    services.rename_company(request.user, organization_id, request.payload)
-    return JsonResponse({"message": "Название компании изменено."})
+    message = services.update_company(request.user, organization_id, request.payload)
+    return JsonResponse({"message": message})
 
 
 @endpoint(["POST"], authenticated=True)

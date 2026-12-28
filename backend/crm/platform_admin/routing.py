@@ -126,7 +126,37 @@ def diagnostics(org):
 
 
 def catalog():
-    return {name: option(name) for name in [router.SYSTEM, *router.profiles()]}
+    options = {name: option(name) for name in [router.SYSTEM, *router.profiles()]}
+    connections = [
+        name for name in options if router.direct_openai(router.profile(name))
+    ]
+    # При нескольких ключах не меняем подключение молча после сохранения.
+    for base in connections or [router.SYSTEM]:
+        for version, spec in OPENAI.items():
+            if any(
+                item["provider"] == "openai"
+                and item["model"] in (version, spec.snapshot)
+                and item["prices"]
+                and ("call" in item["prices"] or "call" not in options[base]["prices"])
+                for item in options.values()
+                if "@" not in item["id"]
+            ):
+                continue
+            route = f"{base}@{version}"
+            item = option(route)
+            item.update(
+                connection=base,
+                version=version,
+                model=spec.snapshot,
+                external=True,
+                provider="openai",
+            )
+            if not connections:
+                item["warning"] = "Нужно подключение OpenAI на сервере"
+            elif not item["prices"]:
+                item["warning"] = "Проверьте тариф, срок действия и лимит на запрос"
+            options[route] = item
+    return options
 
 
 def validate(data, current, options):
@@ -159,7 +189,12 @@ def validate(data, current, options):
         )
         if name == old:
             continue
-        prices = options.get(name, {}).get("prices", {})
+        item = options.get(name, {})
+        # Каталог разрешает заранее сохранить выбор. Вызов всё равно проходит
+        # через проверку подключения, согласия, цены и резерва в billing.
+        if item.get("version"):
+            continue
+        prices = item.get("prices", {})
         if not prices or (kind != "default" and kind not in prices):
             raise ApiError(
                 "Профиль недоступен для выбранной операции. Проверьте тариф и настройки."

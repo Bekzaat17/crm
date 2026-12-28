@@ -339,3 +339,21 @@
     flex: 1;
   }
 }
+.pending-owner {
+  display: block;
+  margin-top: 4px;
+  color: var(--primary-dark);
+  font-size: 12px;
+}
+.ai-rate-row > div .text-button {
+  display: block;
+  margin-top: 4px;
+}
+@media (max-width: 760px) {
+  .ai-rate-row > div {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

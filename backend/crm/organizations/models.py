@@ -80,6 +80,7 @@ class Invitation(models.Model):
     role = models.CharField(max_length=20, choices=Membership.Role.choices)
     token_hash = models.CharField(max_length=64, unique=True)
     invited_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    replaces_owner_id = models.UUIDField(null=True, editable=False)
     expires_at = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True)
     revoked_at = models.DateTimeField(null=True)

@@ -139,6 +139,75 @@ class PlatformTests(TestCase):
         )
         self.assertEqual(again.status_code, 409)
 
+    def test_change_owner_email_and_cancel_pending_transfer(self):
+        org = self.post("platform/companies", {"name": "Первая"}).json()
+        path = f"platform/companies/{org['id']}/rename"
+
+        def update(previous, email):
+            return self.post(
+                path,
+                dict(
+                    previous_name="Первая",
+                    name="Первая",
+                    previous_owner=previous,
+                    owner_email=email,
+                ),
+            )
+
+        def owner():
+            return self.client.get("/api/platform/companies/").json()["items"][0][
+                "owner"
+            ]
+
+        self.assertEqual(update(org["owner"], "typo@example.test").status_code, 200)
+        dispatch_all()
+        token = mail.outbox[-1].body.split("token=")[1].split()[0]
+        self.assertEqual(owner()["pending_email"], "typo@example.test")
+        self.assertEqual(update(org["owner"], "stale@example.test").status_code, 409)
+        self.assertEqual(update(owner(), self.admin.email).status_code, 200)
+        self.assertEqual(
+            self.post("invitations/accept", {"token": token}, Client()).status_code, 404
+        )
+        self.assertEqual(update(owner(), "new@example.test").status_code, 200)
+        self.assertEqual(owner()["email"], self.admin.email)
+        dispatch_all()
+        token = mail.outbox[-1].body.split("token=")[1].split()[0]
+        accepted = self.post(
+            "invitations/accept",
+            {"token": token, "name": "Новый", "password": PASSWORD},
+            Client(),
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+        self.assertEqual(owner()["email"], "new@example.test")
+        self.assertEqual(Membership.objects.get(user=self.admin).role, "admin")
+        self.assertEqual(Membership.objects.filter(role="owner").count(), 1)
+        self.assertEqual(
+            Organization.objects.get()
+            .audit_events.filter(action="ownership.transferred")
+            .count(),
+            1,
+        )
+
+    def test_change_invited_email_and_name_together(self):
+        org = self.post(
+            "platform/companies", {"name": "Первая", "owner_email": "old@example.test"}
+        ).json()
+        result = self.post(
+            f"platform/companies/{org['id']}/rename",
+            dict(
+                previous_name="Первая",
+                name="Новая",
+                previous_owner=org["owner"],
+                owner_email="correct@example.test",
+            ),
+        )
+        self.assertEqual(result.status_code, 200, result.content)
+        self.assertEqual(Organization.objects.get().name, "Новая")
+        self.assertEqual(
+            Invitation.objects.get(revoked_at__isnull=True).email,
+            "correct@example.test",
+        )
+
     def test_platform_admin_has_no_access_to_foreign_company_data(self):
         response = self.post(
             "platform/companies", {"name": "Центр", "owner_email": "o@example.test"}

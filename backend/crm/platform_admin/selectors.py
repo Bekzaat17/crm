@@ -29,7 +29,15 @@ def owner_status(organization):
         organization = companies().get(pk=organization.pk)
     if organization.owners:
         owner = organization.owners[0]
-        return {"state": "active", "email": owner.user.email, "name": owner.user.name}
+        result = {"state": "active", "email": owner.user.email, "name": owner.user.name}
+        if organization.owner_invites:
+            invite = organization.owner_invites[0]
+            if (
+                invite.replaces_owner_id == owner.pk
+                and invite.expires_at > timezone.now()
+            ):
+                result["pending_email"] = invite.email
+        return result
     if organization.owner_invites:
         invite = organization.owner_invites[0]
         return {

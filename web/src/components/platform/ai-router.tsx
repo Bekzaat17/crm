@@ -53,6 +53,12 @@ type Routes = {
 };
 
 function label(p: Profile) {
+  if (p.version)
+    return (
+      p.version +
+      " · OpenAI" +
+      (p.connection === "system" ? "" : " · " + p.connection)
+    );
   const name = p.id === "system" ? "Системный профиль" : p.id;
   return p.model
     ? [p.model, name, p.external ? "Внешняя" : "Локальная"].join(" · ")
@@ -125,20 +131,22 @@ function Diagnostics({
         Эти ограничения задаются на сервере и действуют суммарно для всех
         компаний.
       </p>
-      {data.profiles.map((p) => (
-        <div className="ai-detail" key={p.id}>
-          <strong>{label(p)}</strong>
-          {p.limits.parallel ? (
-            <>
-              <span>В день · {amount(p.limits.day_cap)}</span>
-              <span>В месяц · {amount(p.limits.month_cap)}</span>
-              <span>Одновременно · {p.limits.parallel}</span>
-            </>
-          ) : (
-            <span>Отдельных лимитов нет</span>
-          )}
-        </div>
-      ))}
+      {data.profiles
+        .filter((p) => !p.version)
+        .map((p) => (
+          <div className="ai-detail" key={p.id}>
+            <strong>{label(p)}</strong>
+            {p.limits.parallel ? (
+              <>
+                <span>В день · {amount(p.limits.day_cap)}</span>
+                <span>В месяц · {amount(p.limits.month_cap)}</span>
+                <span>Одновременно · {p.limits.parallel}</span>
+              </>
+            ) : (
+              <span>Отдельных лимитов нет</span>
+            )}
+          </div>
+        ))}
     </div>
   );
 }
@@ -162,7 +170,7 @@ function ModelSelect({
       value={value}
       onChange={(e) => change(e.target.value)}
     >
-      {kind && <option value="">Основная модель</option>}
+      {kind && <option value="">Как у компании</option>}
       <option value="off">Отключено</option>
       {value && value !== "off" && !profiles.some((p) => p.id === value) && (
         <option value={value} disabled>
@@ -174,11 +182,19 @@ function ModelSelect({
           ? kind in p.prices
           : Object.keys(p.prices).length > 0;
         return (
-          <option key={p.id} value={p.id} disabled={!available}>
+          <option key={p.id} value={p.id} disabled={!available && !p.version}>
             {label(p)}
             {p.economics &&
               " · " + tokenRates(p.economics) + " за 1 млн (вход / выход)"}
-            {!available && p.model ? " · Недоступно" : ""}
+            {!available && p.model
+              ? p.version
+                ? " · " +
+                  (p.warning ??
+                    (kind === "call"
+                      ? "Нужен тариф распознавания"
+                      : "Нет тарифа"))
+                : " · Недоступно"
+              : ""}
           </option>
         );
       })}
@@ -210,6 +226,7 @@ function Editor({
   const [overrides, setOverrides] = useState(initial.overrides);
   const [limits, setLimits] = useState(initial.limits);
   const [tab, setTab] = useState<"settings" | "pricing" | "health">("settings");
+  const primary = profiles.find((p) => p.id === base);
   const stale = initial.version !== data.config.version;
   function limit(key: string, title: string) {
     return (
@@ -321,19 +338,27 @@ function Editor({
                 Кредиты на месяц · вся компания{limit("company", "Компания")}
               </label>
             </div>
-            <PriceExample profile={profiles.find((p) => p.id === base)} />
-            {!profiles.some((p) => Object.keys(p.prices).length) && (
+            <PriceExample profile={primary} />
+            {primary?.warning && (
               <p className="alert">
-                Доступных моделей нет.{" "}
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => setTab("pricing")}
-                >
-                  Сравнить цены моделей
-                </button>
+                {primary.warning}. Выбор можно сохранить заранее. До подключения
+                запросы не выполняются.
               </p>
             )}
+            {!primary?.warning &&
+              !profiles.some((p) => Object.keys(p.prices).length) && (
+                <p className="alert">
+                  Можно выбрать модели заранее. Для запуска подключите ключ и
+                  тариф на сервере.{" "}
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => setTab("pricing")}
+                  >
+                    Сравнить цены моделей
+                  </button>
+                </p>
+              )}
             <p className="ai-info">
               {data.consent
                 ? "Компания разрешила обработку во внешних моделях."
@@ -342,9 +367,10 @@ function Editor({
             </p>
             <h3>Настройки по задачам</h3>
             <p>
-              Можно выбрать отдельную модель для каждой задачи. Авторазбор также
-              заполняет карточку и создаёт задачи. Пустой лимит оставляет
-              ограничения компании, а 0 запрещает расход.
+              «Как у компании» использует основную модель. Для каждой задачи
+              можно выбрать другую версию. Авторазбор также заполняет карточку и
+              создаёт задачи. Пустой лимит оставляет ограничения компании, а 0
+              запрещает расход.
             </p>
             <div className="ai-row ai-heading" aria-hidden="true">
               <span>Задача и стоимость</span>
@@ -362,7 +388,10 @@ function Editor({
                   : limits.company === 0 || limits[key] === 0
                     ? "Лимит равен нулю"
                     : price === undefined
-                      ? "Нет модели или тарифа для задачи"
+                      ? (p?.warning ??
+                        (key === "call" && p?.version
+                          ? "Нужно подключить распознавание речи и тариф на минуты"
+                          : "Нет модели или тарифа для задачи"))
                       : p?.external && !data.consent
                         ? "Нет согласия на внешнюю обработку"
                         : "";
@@ -371,8 +400,11 @@ function Editor({
                   <div>
                     <strong>{title}</strong>
                     <small className={reason ? "ai-reason" : ""}>
-                      {reason ||
-                        `${p?.model} · до ${price} кр.${key === "call" && p?.audio_minute ? " за первую минуту" : ""}`}
+                      {reason
+                        ? [p?.version || p?.model, reason]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : `${p?.version || p?.model} · до ${price} кр.${key === "call" && p?.audio_minute ? " за первую минуту" : ""}`}
                     </small>
                   </div>
                   <ModelSelect

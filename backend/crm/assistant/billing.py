@@ -1,7 +1,6 @@
 """Цены API в микродолларах, резерв и расходы в миллионных долях тенге."""
 
 import json
-import os
 import re
 from datetime import date
 
@@ -103,6 +102,8 @@ def price(kit, kind, seconds=0):
     if not kit:
         denied()
     stamp = dict(profile=kit.profile, fingerprint=router.fingerprint(kit))
+    if hasattr(kit, "route"):
+        stamp["route"] = kit.route
     if policy().get("stop", False) is not False or (
         settings.AI_COMMERCIAL and not kit.managed
     ):
@@ -125,13 +126,19 @@ def price(kit, kind, seconds=0):
             denied()
         rate = profile.get("rate", kit.name + "/" + model)
         standard = catalog.standard(model) if kit.name == "openai" else None
+        if "route" in stamp:
+            # Не применять цену исходной модели к другой версии.
+            key = "openai/" + model
+            alias = "openai/" + kit.route.split("@", 1)[1]
+            rates_by_model = cfg.get("rates", {})
+            rate = next(
+                (k for k in (key, alias) if k in rates_by_model), "openai-standard"
+            )
         if rate == "openai-standard":
-            # Встроенные ставки применяются только по явному выбору оператора.
             if (
                 not standard
                 or model != standard.snapshot
-                or kit.config.base_url
-                or os.getenv("OPENAI_BASE_URL")
+                or not router.direct_openai(kit)
             ):
                 denied()
             rates = dict(**standard.rates(), max_input=16000)

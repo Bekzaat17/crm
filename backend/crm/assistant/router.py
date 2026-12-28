@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+from dataclasses import replace
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -38,9 +39,32 @@ def profiles():
         raise ApiError("Проверьте каталог моделей на сервере.", 503)
 
 
+def direct_openai(kit):
+    return bool(
+        kit
+        and kit.name == "openai"
+        and kit.config.api_key
+        and (kit.config.base_url or os.getenv("OPENAI_BASE_URL", "")).rstrip("/")
+        in ("", "https://api.openai.com/v1")
+    )
+
+
 def profile(name):
     if name == OFF:
         return None
+    if "@" in name:
+        base, version = name.split("@", 1)
+        if version not in OPENAI:
+            return None
+        connection = profile(base)
+        if not direct_openai(connection):
+            return None
+        kit = kit_for(replace(connection.config, model=OPENAI[version].snapshot))
+        # Версии используют один счёт, общий бюджет и общую очередь подключения.
+        kit.profile = base
+        kit.route = name
+        kit.managed = connection.managed
+        return kit
     catalog = profiles()
     try:
         if name == SYSTEM:
@@ -141,9 +165,10 @@ def resolve(account, kind):
 
 
 def pinned(run, account):
-    if target(account.routing, run.kind) != run.pricing.get("profile", SYSTEM):
+    route = run.pricing.get("route", run.pricing.get("profile", SYSTEM))
+    if target(account.routing, run.kind) != route:
         raise ApiError("Агент остановлен администратором.", 409)
-    kit = profile(run.pricing.get("profile", SYSTEM))
+    kit = profile(route)
     if kit:
         kit.epoch = account.routing.get("epochs", {}).get(run.kind, 0)
     if not kit or run.pricing.get("fingerprint") != fingerprint(kit):

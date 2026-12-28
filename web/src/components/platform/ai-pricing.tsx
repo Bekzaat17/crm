@@ -25,6 +25,9 @@ export type Profile = {
   limits: Partial<Record<"day_cap" | "month_cap" | "parallel", number>>;
   economics?: Economics;
   audio_minute?: number;
+  version?: string;
+  connection?: string;
+  warning?: string;
 };
 
 const number = (v: number) =>
@@ -105,8 +108,8 @@ export function Pricing({
     <div className="ai-content">
       <h3>Стоимость моделей</h3>
       <p className="ai-info">
-        Продажа от ×{minimum} к расчётной себестоимости. Оплата только из
-        оплаченного пакета. Списание округляется вверх до целого кредита. Без
+        Продажа от ×{minimum} к расчётной себестоимости. Для платных запросов
+        нужен купленный пакет. Списание округляется вверх до целого кредита. Без
         действующего тарифа или достаточного резерва платный запрос не уйдёт.
       </p>
       {active.length > 0 && (
@@ -123,7 +126,7 @@ export function Pricing({
               <div className="ai-price-card" key={p.id}>
                 <div className="ai-between">
                   <strong>
-                    {p.model} · {p.id}
+                    {p.version ?? p.model} · {p.connection ?? p.id}
                   </strong>
                   {selected === p.id ? (
                     <b>Основная модель</b>
@@ -133,7 +136,7 @@ export function Pricing({
                       className="text-button"
                       onClick={() => choose(p.id)}
                     >
-                      Выбрать основной
+                      Сделать основной
                     </button>
                   )}
                 </div>
@@ -175,18 +178,31 @@ export function Pricing({
           </div>
           {remaining.map((m) => {
             const cost = (m.input * 1000 + m.output * 500) / 1_000_000;
+            const option = profiles.find((p) => p.version === m.name);
             return (
               <div key={m.name} className="ai-rate-row">
-                <a
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={
-                    "https://developers.openai.com/api/docs/models/" +
-                    encodeURIComponent(m.name)
-                  }
-                >
-                  {m.name}
-                </a>
+                <div>
+                  <a
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={
+                      "https://developers.openai.com/api/docs/models/" +
+                      encodeURIComponent(m.name)
+                    }
+                  >
+                    {m.name}
+                  </a>
+                  {option && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={selected === option.id}
+                      onClick={() => choose(option.id)}
+                    >
+                      {selected === option.id ? "Выбрана" : "Выбрать"}
+                    </button>
+                  )}
+                </div>
                 <span data-label="Вход">{dollars(m.input)}</span>
                 <span data-label="Кэш">{dollars(m.cached)}</span>
                 <span data-label="Выход">{dollars(m.output)}</span>

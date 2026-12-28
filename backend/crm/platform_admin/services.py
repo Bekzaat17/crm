@@ -14,10 +14,16 @@ from crm.core.errors import ApiError
 from crm.core.validation import clean_email, clean_text
 from crm.notifications.models import OutboundMessage
 from crm.organizations import audit
-from crm.organizations.models import Organization
-from crm.organizations.services import create_organization, invite_owner
+from crm.organizations.models import Membership, Organization
+from crm.organizations.services import (
+    close_owner_invitations,
+    create_organization,
+    invite_owner,
+)
 from crm.sales.models import Client
 from crm.sales.setup import prepare_company
+
+from .selectors import owner_status
 
 
 def require_platform_admin(user):
@@ -62,7 +68,7 @@ def reinvite_owner(actor, organization_id, data):
 
 
 @transaction.atomic
-def rename_company(actor, organization_id, data):
+def update_company(actor, organization_id, data):
     org = _locked_company(actor, organization_id)
     if org.name != data.get("previous_name"):
         raise ApiError("Название изменилось. Обновите список компаний.", 409)
@@ -71,6 +77,22 @@ def rename_company(actor, organization_id, data):
         org.name = name
         org.save(update_fields=["name"])
         audit.record(org.pk, actor, "organization.renamed", org.pk)
+    if "owner_email" not in data:
+        return "Название компании изменено."
+    status = owner_status(org)
+    if data.get("previous_owner") != status:
+        raise ApiError("Владелец или приглашение изменились. Обновите список.", 409)
+    email = clean_email(data["owner_email"])
+    owner = (
+        org.memberships.select_for_update()
+        .filter(is_active=True, role=Membership.Role.OWNER)
+        .first()
+    )
+    if owner and email == status["email"].lower():
+        close_owner_invitations(actor, org.pk)
+        return "Передача владения отменена."
+    invite_owner(actor, org, email, replaces=owner)
+    return "Настройки сохранены. Приглашение отправлено на " + email + "."
 
 
 @transaction.atomic
