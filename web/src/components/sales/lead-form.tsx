@@ -1,4 +1,5 @@
 "use client";
+import { InquiryContext } from "@/components/sales/lead-tags";
 import { ContactPreferences } from "@/components/intake/contact-preferences";
 import { useState } from "react";
 import { api } from "@/lib/api";
@@ -147,6 +148,7 @@ export function LeadForm({
           />
         </label>
       )}
+      <InquiryContext lead={lead} />
       <ContactPreferences
         lead={lead}
         hasCaller={!!lead.client_contacts?.length}

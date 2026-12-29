@@ -1,14 +1,26 @@
 import uuid
 
+from django.conf import settings
 from django.db import models
 
 from crm.accounts.models import User
 from crm.sales.models import Lead
 
 
+class TaskQuerySet(models.QuerySet):
+    def sales(self):
+        if settings.LEGACY_AFTERCARE:
+            return self
+        # Старые звонки остаются в БД, но не попадают в очереди менеджеров.
+        from crm.aftercare.models import AftercareCheckin
+
+        return self.exclude(pk__in=AftercareCheckin.objects.values("task_id"))
+
+
 class FollowUpTask(models.Model):
     """Задача наследует компанию и ответственного от обращения."""
 
+    objects = TaskQuerySet.as_manager()
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     lead = models.ForeignKey(
         Lead, on_delete=models.CASCADE, related_name="follow_up_tasks"

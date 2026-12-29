@@ -72,9 +72,7 @@ export function MyDayPage() {
   );
   const taskLink = (task: Task) => (
     <li key={task.id}>
-      <Link
-        href={`${base}/leads/${task.lead_id}${task.aftercare ? "#aftercare" : ""}`}
-      >
+      <Link href={`${base}/leads/${task.lead_id}`}>
         <strong>
           {task.kind_label}: {task.title}
         </strong>

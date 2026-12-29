@@ -1,4 +1,5 @@
 "use client";
+import { LeadTags } from "@/components/sales/lead-tags";
 import { PageControls } from "@/components/ui/page-controls";
 import { formatDateTime } from "@/lib/format";
 import { useState } from "react";
@@ -145,6 +146,7 @@ export function ClientDetail() {
                   href={`${base}/leads/${lead.id}`}
                 >
                   <strong>{lead.title}</strong>
+                  <LeadTags lead={lead} />
                   <span>
                     {lead.stage_label} · {formatDateTime(lead.created_at)}
                   </span>

@@ -17,7 +17,7 @@ from crm.organizations.context import get_membership
 from crm.organizations.models import Branch, Membership
 from crm.organizations.permissions import Perm, can
 from crm.sales.models import Client, LeadActivity, RelatedContact
-from crm.sales.selectors import find_client, find_lead
+from crm.sales.selectors import find_client, find_lead, leads_for
 from crm.sales.services import company_assignee, company_branch, open_lead
 
 from .distribution import next_assignee
@@ -26,6 +26,8 @@ MIN_PHONE_DIGITS = 7
 UNKNOWN_PATIENT = "Пациент (уточнить имя)"
 PROFILE_FIELDS = (
     "source",
+    "is_repeat",
+    "relapse",
     "urgent",
     "addiction",
     "readiness",
@@ -96,7 +98,11 @@ def _caller(client, inquiry):
     # Без номера сопоставлять не с чем: пустой номер совпал бы с любым
     # контактом без телефона.
     existing = (
-        client.contacts.filter(phone_digits=inquiry.digits).first()
+        client.contacts.filter(
+            phone_digits=inquiry.digits,
+            relationship=inquiry.relationship,
+            name__iexact=inquiry.caller_name,
+        ).first()
         if inquiry.digits
         else None
     )
@@ -139,7 +145,9 @@ def register(
         client,
         assignee=assignee or next_assignee(company_id, branch.pk) or fallback,
         branch=branch,
-        title=inquiry.title,
+        title="Повторное обращение"
+        if inquiry.profile.get("is_repeat") and inquiry.title == "Первичное обращение"
+        else inquiry.title,
         profile={**inquiry.profile, "caller_id": caller.pk if caller else None},
         note=note,
         by_staff=by_staff,
@@ -200,6 +208,8 @@ def take_inquiry(actor, company_id, data):
         if data.get("branch_id")
         else default_branch(company_id)
     )
+    if client and "is_repeat" not in inquiry.profile:
+        inquiry.profile["is_repeat"] = leads_for(member).filter(client=client).exists()
     return register(
         actor,
         company_id,
@@ -240,6 +250,7 @@ def repeat_inquiry(member, lead_id, data):
             "addiction",
         )
     }
+    profile["is_repeat"] = True
     profile["caller_id"] = str(old.caller_id) if old.caller_id else ""
     lead = open_lead(
         member.user,

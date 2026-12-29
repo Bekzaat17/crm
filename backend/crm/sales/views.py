@@ -177,7 +177,8 @@ def lead_detail(request, organization_id, lead_id):
     )
     result = lead_data(lead)
     active_tasks = (
-        lead.follow_up_tasks.filter(completed_at=None, cancelled_at=None)
+        lead.follow_up_tasks.sales()
+        .filter(completed_at=None, cancelled_at=None)
         .select_related(*TASK_RELATED)
         .order_by("due_at", "pk")
     )

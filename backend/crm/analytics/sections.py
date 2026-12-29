@@ -318,7 +318,8 @@ class Team(Section):
         for lead in ctx.created:
             responses[lead["assignee_id"]].extend(response_minutes([lead]))
         overdue = dict(
-            FollowUpTask.objects.filter(
+            FollowUpTask.objects.sales()
+            .filter(
                 lead__in=ctx.leads,
                 cancelled_at__isnull=True,
                 completed_at__isnull=True,

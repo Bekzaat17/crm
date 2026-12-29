@@ -67,26 +67,6 @@ function Speed({ report }: { report: Report }) {
   );
 }
 
-function Aftercare({ data }: { data: Report["aftercare"] }) {
-  return (
-    <article className="card chart-card">
-      <div className="section-title">
-        <h2>После выписки</h2>
-      </div>
-      <StatRow
-        stats={[
-          [number(data.active), "Сопровождаются сейчас"],
-          [number(data.discharged), "Выписаны за период"],
-          [percent(data.relapse_rate), "Срывы среди выписанных"],
-          [number(data.relapses), "Срывов отмечено за период"],
-          [number(data.readmitted), "Повторно поступили"],
-          [number(data.referrals), "Пришли по рекомендации"],
-        ]}
-      />
-    </article>
-  );
-}
-
 function Team({ rows }: { rows: NonNullable<Report["team"]> }) {
   return (
     <article className="card table-card">
@@ -229,7 +209,6 @@ export function AnalyticsPage() {
               />
             </article>
           </div>
-          <Aftercare data={data.aftercare} />
           {data.team && <Team rows={data.team} />}
         </div>
       )}

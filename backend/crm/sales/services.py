@@ -16,7 +16,7 @@ from .followup import apply_queue
 from .lead_changes import PROFILE_RULES, ChangeContext, apply_changes
 from .models import Client, Lead, LeadActivity, LeadStageChange, RelatedContact
 from .pipeline import initial_stage
-from .selectors import find_client, find_lead
+from .selectors import find_client, find_lead, leads_for
 from .validation import client_fields
 
 
@@ -153,7 +153,9 @@ def create_lead(actor, company_id, data):
         assignee=company_assignee(company_id, assignee_id),
         branch=company_branch(company_id, data.get("branch_id")),
         title=clean_text(data.get("title"), "Название обращения", 240),
-        profile=data,
+        profile=data
+        if "is_repeat" in data
+        else {**data, "is_repeat": leads_for(member).filter(client=client).exists()},
     )
 
 
@@ -207,10 +209,16 @@ def update_lead(actor, company_id, lead_id, data):
     require_version(lead, data, "Обращение изменилось. Откройте его заново.")
     previous_target = lead.contact_target
     previous_stage_id = lead.stage_id
+    was_repeat = lead.is_repeat
     previous_assignee_id = lead.assignee_id
     changes = apply_changes(
         lead, data, ChangeContext(member, company_id, company_assignee)
     )
+    if was_repeat != lead.is_repeat and lead.title in {
+        "Первичное обращение",
+        "Повторное обращение",
+    }:
+        lead.title = "Повторное обращение" if lead.is_repeat else "Первичное обращение"
     changes.extend(apply_queue(lead, data, company_branch))
     if lead.stage_id != previous_stage_id:
         if lead.stage.kind != "admitted":

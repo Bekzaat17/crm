@@ -1,4 +1,5 @@
 "use client";
+import { LeadTags } from "@/components/sales/lead-tags";
 import { api } from "@/lib/api";
 import { useMutation } from "@/lib/use-mutation";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -38,6 +39,7 @@ function InboxItem({
   return (
     <article className={`card inbox-item ${lead.urgent ? "inbox-urgent" : ""}`}>
       <header>
+        <LeadTags lead={lead} />
         {lead.urgent && <span className="urgent-pill">Срочно</span>}
         <span className="inbox-wait">
           {lead.awaiting_reply_since

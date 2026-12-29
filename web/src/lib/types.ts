@@ -87,6 +87,8 @@ export type Activity = {
 };
 
 export type LeadRecord = {
+  is_repeat: boolean;
+  relapse: boolean;
   tasks?: Task[];
   task_count?: number;
   language: string;
@@ -186,7 +188,6 @@ export type Task = {
   due_at: string;
   cancelled: boolean;
   completed: boolean;
-  aftercare: boolean;
   overdue: boolean;
   version: number;
 };
@@ -233,6 +234,10 @@ export type PhoneMatch = {
   client_id: string;
   client_name: string;
   matched: string;
+  caller_name: string;
+  relationship: string;
+  callers?: { caller_name: string; relationship: string }[];
+  previous: { id: string; stage: string; created_at: string } | null;
   open_leads: { id: string; title: string; stage: string }[];
 };
 
@@ -393,34 +398,6 @@ export type ChannelAccount = {
   templates: WhatsAppTemplate[];
   version: number;
   verify_token?: string;
-};
-
-export type CheckinOutcome = "stable" | "struggling" | "no_contact" | "relapse";
-
-export type AftercareCheckin = {
-  id: string;
-  label: string;
-  due_on: string;
-  outcome: CheckinOutcome | "";
-  outcome_label: string;
-  note: string;
-  completed_at: string;
-};
-
-export type AftercareStatus = "active" | "relapse" | "completed" | "lost";
-
-export type AftercareCase = {
-  id: string;
-  lead_id: string;
-  client_name: string;
-  assignee_name: string;
-  discharged_on: string;
-  status: AftercareStatus;
-  status_label: string;
-  next_checkin: AftercareCheckin | null;
-  readmission_id: string;
-  version: number;
-  checkins?: AftercareCheckin[];
 };
 
 export type MyDaySection<T> = { count: number; items: T[] };

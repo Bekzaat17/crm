@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.test import override_settings
 from django.utils import timezone
 
 from crm.aftercare.models import AftercareCase, AftercareCheckin
@@ -9,6 +10,7 @@ from crm.sales import services as sales
 from crm.tests.test_sales import SalesFixtures
 
 
+@override_settings(LEGACY_AFTERCARE=True)
 class AftercareFixtures(SalesFixtures):
     def setUp(self):
         super().setUp()
@@ -238,3 +240,20 @@ class ReferralTests(AftercareFixtures):
         with self.assertRaises(ApiError):
             self.lead(client_id=str(friend.id), referrer_id=str(self.foreign_client.id))
         self.assertEqual(Lead.objects.filter(referrer__isnull=False).count(), 1)
+
+
+class AdmissionOnlyTests(AftercareFixtures):
+    def test_old_tasks_are_preserved_but_hidden_in_sales(self):
+        self.discharge()
+        with self.settings(LEGACY_AFTERCARE=False):
+            self.assertEqual(self.discharge().status_code, 410)
+            self.assertEqual(self.record(self.first_open(), "stable").status_code, 410)
+            self.assertEqual(
+                self.client.get(f"/api/{self.url('tasks')}/").json()["total"], 0
+            )
+            path = self.url(f"leads/{self.lead_record.id}")
+            self.assertEqual(self.client.get(f"/api/{path}/").json()["task_count"], 0)
+            self.assertNotIn(
+                "aftercare", self.client.get(f"/api/{self.url('analytics')}/").json()
+            )
+            self.assertEqual(FollowUpTask.objects.count(), 5)

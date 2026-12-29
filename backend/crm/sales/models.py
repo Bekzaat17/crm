@@ -188,6 +188,8 @@ class Lead(models.Model):
     readiness = models.CharField(
         max_length=20, choices=Readiness.choices, blank=True, default=""
     )
+    is_repeat = models.BooleanField(default=False)
+    relapse = models.BooleanField(default=False)
     urgent = models.BooleanField(default=False)
     # Выпускник, который порекомендовал центр (источник «Рекомендация выпускника»).
     referrer = models.ForeignKey(

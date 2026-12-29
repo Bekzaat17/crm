@@ -44,14 +44,6 @@ export type Report = {
   campaigns: ConversionRow[];
   addictions: ConversionRow[];
   refusal_reasons: { reason: string; count: number }[];
-  aftercare: {
-    active: number;
-    discharged: number;
-    relapses: number;
-    relapse_rate: number | null;
-    readmitted: number;
-    referrals: number;
-  };
   team:
     | (Totals & {
         id: string;

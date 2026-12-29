@@ -132,7 +132,7 @@ def workspace(context, data):
         tasks.create_task(actor, org, lead.id, data)
     elif action in ("complete", "cancel", "restore"):
         task_id = identifier(data.get("task_id"))
-        if not lead.follow_up_tasks.filter(pk=task_id).exists():
+        if not lead.follow_up_tasks.sales().filter(pk=task_id).exists():
             raise ApiError("Задача не найдена.", 404)
         update = (
             {"completed": True}
@@ -145,7 +145,8 @@ def workspace(context, data):
     elif action != "read":
         raise ApiError("Неизвестное действие.")
     pending = (
-        lead.follow_up_tasks.filter(completed_at=None, cancelled_at=None)
+        lead.follow_up_tasks.sales()
+        .filter(completed_at=None, cancelled_at=None)
         .select_related(*TASK_RELATED)
         .order_by("due_at", "pk")
     )
@@ -213,7 +214,8 @@ def workspace(context, data):
         total=pending.count(),
         cancelled=[
             task_data(t)
-            for t in lead.follow_up_tasks.filter(cancelled_at__isnull=False)
+            for t in lead.follow_up_tasks.sales()
+            .filter(cancelled_at__isnull=False)
             .select_related(*TASK_RELATED)
             .order_by("-cancelled_at")[:3]
         ],

@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.test import override_settings
 from django.utils import timezone
 
 from crm.models import FollowUpTask, Lead, LeadActivity, RelatedContact
@@ -117,6 +118,7 @@ class WorkspaceListsTests(SalesFixtures):
         task.save()
         self.assertEqual(self.get_list(scope="open", unplanned=1)["total"], 2)
 
+    @override_settings(LEGACY_AFTERCARE=True)
     def test_impossible_discharge_date_returns_validation_error(self):
         lead = self.lead()
         Lead.objects.filter(pk=lead.pk).update(stage_id=self.stage("Поступил"))

@@ -24,7 +24,7 @@ const EMPTY: Profile = {
 };
 const REFERRAL_SOURCE = "Рекомендация выпускника";
 
-/** Выпускник, который порекомендовал центр: из карточек с сопровождением. */
+/** Выпускник, который порекомендовал центр: из карточек поступивших. */
 function ReferrerSelect({
   lead,
   clientId,
@@ -58,7 +58,12 @@ function ReferrerSelect({
 
 /** Флажок «Срочно» отсутствует в FormData, когда снят: передаём явно. */
 export function profilePayload(data: Record<string, FormDataEntryValue>) {
-  return { ...data, urgent: data.urgent === "on" };
+  return {
+    ...data,
+    urgent: data.urgent === "on",
+    is_repeat: data.is_repeat === "on",
+    relapse: data.relapse === "on",
+  };
 }
 
 function ChoiceSelect({

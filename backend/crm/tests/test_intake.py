@@ -179,6 +179,51 @@ class InquiryTests(IntakeFixtures):
         self.assertEqual(again.client_id, mother.client_id)
         self.assertEqual(again.caller_id, mother.caller_id)
 
+    def test_returning_family_keeps_previous_admission(self):
+        first = self.inquiry(relationship="Мать")
+        sales.update_lead(
+            self.owner,
+            self.org.id,
+            first.id,
+            {"version": first.version, "stage": self.stage("Поступил")},
+        )
+        data = self.client.get(
+            f"/api/{self.url('inquiries/lookup')}/?phone=87010000011"
+        ).json()["matches"][0]
+        self.assertEqual(data["previous"]["stage"], "Поступил")
+        self.assertEqual(data["relationship"], "Мать")
+        self.assertEqual(data["open_leads"], [])
+        again = self.inquiry(client_id=str(first.client_id), relationship="Мать")
+        self.assertTrue(again.is_repeat)
+        self.assertFalse(again.relapse)
+        self.assertEqual(again.title, "Повторное обращение")
+        brother = self.inquiry(
+            client_id=str(first.client_id),
+            relationship="Брат",
+            caller_name="Брат",
+            relapse=True,
+        )
+        self.assertTrue(brother.relapse)
+        self.assertTrue(brother.is_repeat)
+        self.assertNotEqual(first.caller_id, brother.caller_id)
+        shared = self.client.get(
+            f"/api/{self.url('inquiries/lookup')}/?phone=87010000011"
+        ).json()["matches"][0]
+        self.assertEqual(shared["caller_name"], "")
+        self.assertCountEqual(
+            [c["relationship"] for c in shared["callers"]], ["Мать", "Брат"]
+        )
+        first.refresh_from_db()
+        self.assertFalse(first.relapse)
+        self.assertEqual(first.stage.kind, "admitted")
+
+    def test_relapse_does_not_require_previous_crm_record(self):
+        lead = self.inquiry(relapse=True)
+        self.assertTrue(lead.relapse)
+        self.assertFalse(lead.is_repeat)
+        with self.assertRaises(ApiError):
+            self.inquiry(relapse="yes")
+
     def test_caller_without_phone_is_not_matched_to_other_contacts(self):
         mother = self.inquiry(relationship="Мать")
         brother = services.register(

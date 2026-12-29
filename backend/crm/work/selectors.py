@@ -21,7 +21,7 @@ def end_of_today():
 
 
 def tasks_for(member):
-    return FollowUpTask.objects.filter(lead__in=leads_for(member))
+    return FollowUpTask.objects.sales().filter(lead__in=leads_for(member))
 
 
 def find_task(member, task_id, lock=False):

@@ -239,9 +239,9 @@ def apply_rules(run, result):
         "autotask" in enabled
         and result.get("next_step")
         and not lead.next_contact_at
-        and not lead.follow_up_tasks.filter(
-            completed_at=None, cancelled_at=None
-        ).exists()
+        and not lead.follow_up_tasks.sales()
+        .filter(completed_at=None, cancelled_at=None)
+        .exists()
     ):
         task = create_task(
             actor,

@@ -1,4 +1,5 @@
 "use client";
+import { LeadTags } from "@/components/sales/lead-tags";
 import Link from "next/link";
 import { formatDateTime } from "@/lib/format";
 import { useParams } from "next/navigation";
@@ -11,7 +12,6 @@ import { Admission } from "@/components/integrations/admission";
 import { useCompany } from "@/components/workspace/company-context";
 import { CallActions, PhoneLinks } from "@/components/intake/call-actions";
 import { LeadAssistant } from "@/components/assistant/lead-assistant";
-import { LeadAftercare } from "@/components/aftercare/lead-aftercare";
 import { LeadActivity } from "./lead-activity";
 import { LeadScenarioRuns } from "./lead-scenario-runs";
 import { LeadConversations } from "./lead-conversations";
@@ -65,6 +65,7 @@ export function LeadDetail() {
           </Link>
         }
       />
+      <LeadTags lead={record} />
       <nav className="lead-shortcuts" aria-label="В карточке обращения">
         <Link
           className="text-button"
@@ -75,9 +76,6 @@ export function LeadDetail() {
         <a href="#lead-fields">Этап и данные</a>
         <a href="#lead-tasks">Задачи · {record.task_count ?? 0}</a>
         <a href="#lead-history">История</a>
-        {record.stage_kind === "admitted" && (
-          <a href="#aftercare">Сопровождение</a>
-        )}
       </nav>
       <details
         id="admission"
@@ -114,7 +112,6 @@ export function LeadDetail() {
           window.scrollTo(0, 0);
         }}
       />
-      <LeadAftercare lead={record} onChanged={lead.reload} />
       <LeadConversations
         root={root}
         path={`${root}/leads/${record.id}/conversations?v=${record.version}`}

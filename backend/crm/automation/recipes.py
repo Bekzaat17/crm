@@ -196,7 +196,7 @@ class ForgottenLead(Recipe):
 
     def scan(self, scenario, now):
         limit = now - timedelta(minutes=scenario.params["delay"])
-        planned = FollowUpTask.objects.filter(
+        planned = FollowUpTask.objects.sales().filter(
             lead=OuterRef("pk"),
             cancelled_at__isnull=True,
             completed_at__isnull=True,

@@ -9,7 +9,7 @@ export type OutcomeOption<T extends string> = {
   confirm?: string;
 };
 
-/** Итог одним нажатием: звонок, контакт сопровождения. */
+/** Итог одним нажатием: звонок. */
 export function OutcomeButtons<T extends string>({
   label,
   options,

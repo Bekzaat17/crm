@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.test import override_settings
 from django.utils import timezone
 
 from crm.aftercare import services as aftercare
@@ -82,6 +83,7 @@ class RehabReportTests(SalesFixtures):
         )
         self.assertEqual(campaigns["Без UTM-меток"]["admitted"], 0)
 
+    @override_settings(LEGACY_AFTERCARE=True)
     def test_aftercare_relapses_readmissions_and_referrals(self):
         lead = self.lead()
         self.move(lead, "Поступил")

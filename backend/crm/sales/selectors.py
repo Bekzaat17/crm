@@ -132,7 +132,7 @@ def filtered_leads(member, params):
             deferred_until__gt=timezone.now()
         )
         if params.get("unplanned") == "1":
-            tasks = FollowUpTask.objects.filter(
+            tasks = FollowUpTask.objects.sales().filter(
                 lead_id=OuterRef("pk"),
                 cancelled_at__isnull=True,
                 completed_at__isnull=True,

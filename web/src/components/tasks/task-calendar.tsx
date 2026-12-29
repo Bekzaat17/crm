@@ -127,7 +127,7 @@ export function TaskCalendar({
                   <WeekTask
                     key={task.id}
                     task={task}
-                    href={`${base}/leads/${task.lead_id}${task.aftercare ? "#aftercare" : ""}`}
+                    href={`${base}/leads/${task.lead_id}`}
                     showKind={!kind}
                   />
                 ))

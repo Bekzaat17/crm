@@ -69,7 +69,8 @@ def schedule_reminders(now=None):
         return known[user.pk]
 
     tasks = (
-        FollowUpTask.objects.filter(
+        FollowUpTask.objects.sales()
+        .filter(
             cancelled_at__isnull=True,
             completed_at__isnull=True,
             due_at__lte=now,

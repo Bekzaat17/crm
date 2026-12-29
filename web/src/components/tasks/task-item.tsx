@@ -83,21 +83,15 @@ export function TaskItem({
               >
                 Изменить
               </button>
-              {task.aftercare ? (
-                <Link className="button primary" href={`${leadHref}#aftercare`}>
-                  {task.completed ? "Итог звонка" : "Сопровождение"}
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={busy || locked}
-                  onClick={() => void update({ completed: !task.completed })}
-                >
-                  {task.completed ? "Вернуть в работу" : "Выполнить"}
-                </button>
-              )}
-              {!task.completed && !task.aftercare && (
+              <button
+                type="button"
+                className="button primary"
+                disabled={busy || locked}
+                onClick={() => void update({ completed: !task.completed })}
+              >
+                {task.completed ? "Вернуть в работу" : "Выполнить"}
+              </button>
+              {!task.completed && (
                 <button
                   type="button"
                   className="text-button"

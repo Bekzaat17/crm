@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "RehubPro CRM",
     short_name: "RehubPro",
-    description: "Заявки, переписка и сопровождение реабилитационного центра.",
+    description: "Заявки, переписка и поступления в реабилитационный центр.",
     start_url: "/",
     scope: "/",
     display: "standalone",

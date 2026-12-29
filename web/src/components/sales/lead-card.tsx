@@ -1,4 +1,5 @@
 "use client";
+import { LeadTags } from "@/components/sales/lead-tags";
 import Link from "next/link";
 import { contactPhone } from "@/components/intake/contact-preferences";
 import { Phone } from "lucide-react";
@@ -33,6 +34,7 @@ export function LeadCard({
     >
       <Link href={href} draggable={false} className="lead-card-link">
         <span className="lead-tags">
+          <LeadTags lead={lead} />
           {lead.urgent && <span className="urgent-pill">Срочно</span>}
           <span className="lead-source">
             {lead.source || "Источник не указан"}

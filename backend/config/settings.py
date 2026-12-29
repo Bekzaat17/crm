@@ -178,3 +178,6 @@ RAG_PGVECTOR = os.getenv("CRM_RAG_PGVECTOR", "0") == "1"
 RAG_MODEL_DIR = Path(os.getenv("CRM_RAG_MODEL_DIR", BASE_DIR.parent / ".local" / "e5"))
 AI_COMMERCIAL = os.getenv("CRM_AI_COMMERCIAL", "0" if DEBUG else "1") != "0"
 AI_PROFILES = os.getenv("CRM_AI_PROFILES", "{}")
+
+# Совместимость со старыми клиентами API сопровождения.
+LEGACY_AFTERCARE = os.getenv("CRM_LEGACY_AFTERCARE", "0") == "1"

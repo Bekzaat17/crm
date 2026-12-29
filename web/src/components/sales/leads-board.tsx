@@ -1,4 +1,5 @@
 "use client";
+import { LeadTags } from "@/components/sales/lead-tags";
 import { useInterval } from "@/lib/use-interval";
 import { useState } from "react";
 import Link from "next/link";
@@ -248,6 +249,7 @@ export function LeadsBoard() {
                 >
                   <strong>
                     {lead.client_name} · {lead.title}
+                    <LeadTags lead={lead} />
                   </strong>
                   <span>
                     {lead.stage_label} · {lead.assignee_name} ·{" "}

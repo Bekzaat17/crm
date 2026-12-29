@@ -64,6 +64,8 @@ def lead_data(lead):
         addiction_label=lead.get_addiction_display() if lead.addiction else "",
         readiness=lead.readiness,
         readiness_label=lead.get_readiness_display() if lead.readiness else "",
+        is_repeat=lead.is_repeat,
+        relapse=lead.relapse,
         urgent=lead.urgent,
         referrer_id=str(lead.referrer_id) if lead.referrer_id else "",
         referrer_name=lead.referrer.name if lead.referrer_id else "",

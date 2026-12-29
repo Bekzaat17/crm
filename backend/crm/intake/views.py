@@ -4,7 +4,7 @@ from crm.core.http import endpoint
 from crm.core.pagination import page
 from crm.organizations.context import get_membership
 from crm.organizations.permissions import Perm
-from crm.sales.selectors import leads_for
+from crm.sales.selectors import first_per_group, leads_for
 from crm.sales.serializers import lead_data
 
 from . import distribution, forms, selectors, services
@@ -76,9 +76,24 @@ def lookup(request, organization_id):
         .select_related("stage")
         .order_by("-created_at")
     )
+    previous = {
+        lead.client_id: lead
+        for lead in first_per_group(
+            leads_for(member)
+            .filter(client__in=clients)
+            .exclude(stage__kind="open")
+            .select_related("stage"),
+            "client_id",
+            1,
+            "-created_at",
+            "-id",
+        )
+    }
     return JsonResponse(
         {
-            "matches": [match_data(c, member_leads, phone) for c in clients],
+            "matches": [
+                match_data(c, member_leads, phone, previous.get(c.pk)) for c in clients
+            ],
             "hidden": hidden,
         }
     )

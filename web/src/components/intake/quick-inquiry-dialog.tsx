@@ -1,7 +1,9 @@
 "use client";
+import { InquiryContext } from "@/components/sales/lead-tags";
 import { ContactPreferences } from "./contact-preferences";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { formatDateTime } from "@/lib/format";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import type { LeadRecord, PhoneMatch, PipelineMeta } from "@/lib/types";
@@ -54,7 +56,7 @@ function Matches({
 }: {
   lookup: Lookup;
   chosen: string;
-  onChoose: (clientId: string) => void;
+  onChoose: (match: PhoneMatch | null) => void;
 }) {
   const { base } = useCompany();
   if (!lookup.matches.length && !lookup.hidden) return null;
@@ -64,20 +66,41 @@ function Matches({
       {lookup.matches.map((m) => (
         <div key={m.client_id} className="phone-match">
           <span>
-            {m.client_name} · {m.matched}
+            <strong>
+              {m.client_name} · {m.matched}
+            </strong>
+            {m.callers?.map((caller, index) => (
+              <button
+                key={index}
+                type="button"
+                className="text-button"
+                onClick={() => onChoose({ ...m, ...caller })}
+              >
+                {caller.caller_name} · {caller.relationship || "Сам пациент"}
+              </button>
+            ))}
+            {m.previous && (
+              <Link href={`${base}/leads/${m.previous.id}`}>
+                Прошлое обращение · {m.previous.stage} ·{" "}
+                {formatDateTime(m.previous.created_at)}
+              </Link>
+            )}
             {m.open_leads.map((lead) => (
               <Link key={lead.id} href={`${base}/leads/${lead.id}`}>
                 {lead.title} ({lead.stage})
               </Link>
             ))}
           </span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => onChoose(chosen === m.client_id ? "" : m.client_id)}
-          >
-            {chosen === m.client_id ? "Новая карточка" : "В эту карточку"}
-          </button>
+          {(!m.callers?.length || chosen === m.client_id) && (
+            <button
+              type="button"
+              className="text-button"
+              aria-pressed={chosen === m.client_id}
+              onClick={() => onChoose(chosen === m.client_id ? null : m)}
+            >
+              {chosen === m.client_id ? "Отменить выбор" : "Выбрать клиента"}
+            </button>
+          )}
         </div>
       ))}
       {lookup.hidden > 0 && (
@@ -104,7 +127,15 @@ export function QuickInquiryDialog({
   const router = useRouter();
   const { busy, error, run, setError } = useMutation();
   const [phone, setPhone] = useState("");
-  const [relationship, setRelationship] = useState("Мать");
+  const [relationship, setRelationship] = useState("");
+  const [caller, setCaller] = useState("");
+  const [repeat, setRepeat] = useState(false);
+  function choose(match: PhoneMatch | null) {
+    setClientId(match?.client_id ?? "");
+    setRelationship(match?.relationship ?? "");
+    setCaller(match?.caller_name ?? "");
+    setRepeat(!!match && (!!match.previous || !!match.open_leads.length));
+  }
   const [clientId, setClientId] = useState("");
   const [handedTo, setHandedTo] = useState("");
   const lookup = usePhoneLookup(root, phone);
@@ -150,16 +181,22 @@ export function QuickInquiryDialog({
             onChange={(e) => {
               setError("");
               setPhone(e.target.value);
-              setClientId("");
+              if (clientId) choose(null);
             }}
             placeholder="+7 7__ ___ __ __"
           />
         </label>
-        <Matches lookup={lookup} chosen={clientId} onChoose={setClientId} />
+        <Matches lookup={lookup} chosen={clientId} onChoose={choose} />
         <div className="form-grid">
           <label>
             Кто звонит
-            <input name="caller_name" required maxLength={240} />
+            <input
+              name="caller_name"
+              value={caller}
+              onChange={(e) => setCaller(e.target.value)}
+              required
+              maxLength={240}
+            />
           </label>
           <label>
             Кем приходится
@@ -169,6 +206,9 @@ export function QuickInquiryDialog({
               onChange={(e) => setRelationship(e.target.value)}
             >
               <option value="">Сам пациент</option>
+              {relationship && !RELATIONSHIPS.includes(relationship) && (
+                <option>{relationship}</option>
+              )}
               {RELATIONSHIPS.map((r) => (
                 <option key={r} value={r}>
                   {r}
@@ -177,6 +217,7 @@ export function QuickInquiryDialog({
             </select>
           </label>
         </div>
+        <InquiryContext key={clientId} repeat={repeat} />
         {relationship && !clientId && (
           <label>
             Имя пациента
@@ -228,7 +269,10 @@ export function QuickInquiryDialog({
             </select>
           </label>
         )}
-        <ContactPreferences hasCaller={!!relationship} />
+        <ContactPreferences
+          key={"contact-" + clientId}
+          hasCaller={!!relationship}
+        />
         <label>
           Что случилось
           <textarea

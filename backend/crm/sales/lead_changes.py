@@ -235,6 +235,8 @@ PROFILE_RULES: tuple[LeadFieldRule, ...] = (
     ),
     ChoiceRule("addiction", "Вид зависимости", Addiction),
     ChoiceRule("readiness", "Готовность пациента", Readiness),
+    FlagRule("is_repeat", "Повторное обращение", "Снята отметка повторного обращения"),
+    FlagRule("relapse", "Обращение после срыва", "Снята отметка обращения после срыва"),
     FlagRule("urgent", "Отмечено как срочное", "Снята отметка срочности"),
 )
 

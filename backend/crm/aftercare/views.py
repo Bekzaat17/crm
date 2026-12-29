@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.db.models import Count, Min, Q
 from django.http import JsonResponse
 from django.utils import timezone
@@ -18,6 +19,13 @@ Status = AftercareCase.Status
 FILTERS = {"all": Q(), **{s.value: Q(status=s.value) for s in Status}}
 
 
+def _require_legacy():
+    if not settings.LEGACY_AFTERCARE:
+        raise ApiError(
+            "Раздел сопровождения закрыт. История доступна в карточке обращения.", 410
+        )
+
+
 def _with_details(queryset):
     return queryset.select_related(
         "lead__client", "lead__assignee__user"
@@ -31,6 +39,7 @@ def _detail(case_id, status=200):
 
 @endpoint(["GET"], authenticated=True)
 def aftercare(request, organization_id):
+    _require_legacy()
     member = get_membership(request.user, organization_id)
     status = request.GET.get("status", Status.ACTIVE)
     if status not in FILTERS:
@@ -65,6 +74,7 @@ def aftercare(request, organization_id):
 
 @endpoint(["GET"], authenticated=True)
 def lead_aftercare(request, organization_id, lead_id):
+    _require_legacy()
     member = get_membership(request.user, organization_id)
     lead = find_lead(member, lead_id)
     case = _with_details(AftercareCase.objects.filter(lead=lead)).first()
@@ -73,12 +83,14 @@ def lead_aftercare(request, organization_id, lead_id):
 
 @endpoint(["POST"], authenticated=True)
 def discharge(request, organization_id, lead_id):
+    _require_legacy()
     case = services.discharge(request.user, organization_id, lead_id, request.payload)
     return _detail(case.pk, status=201)
 
 
 @endpoint(["POST"], authenticated=True)
 def checkin(request, organization_id, checkin_id):
+    _require_legacy()
     done = services.record_checkin(
         request.user, organization_id, checkin_id, request.payload
     )
@@ -87,6 +99,7 @@ def checkin(request, organization_id, checkin_id):
 
 @endpoint(["POST"], authenticated=True)
 def close(request, organization_id, case_id):
+    _require_legacy()
     case = services.close_case(request.user, organization_id, case_id, request.payload)
     return _detail(case.pk)
 
@@ -96,7 +109,11 @@ def graduates(request, organization_id):
     """Выпускники для поля «Рекомендовал»: доступные сотруднику карточки."""
     member = get_membership(request.user, organization_id)
     query = request.GET.get("q", "").strip()[:160]
-    clients = clients_for(member).filter(leads__aftercare__isnull=False)
+    clients = clients_for(member).filter(
+        leads__in=leads_for(member).filter(
+            Q(stage__kind="admitted") | Q(aftercare__isnull=False)
+        )
+    )
     if query:
         clients = clients.filter(name__icontains=query)
     return JsonResponse(
